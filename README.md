@@ -22,6 +22,7 @@
 - **多种添加方式**：支持国内版扫码登录、国际版网页登录、手动粘贴 JWT、以及兼容 `dsh-connect-workbuddy` 的 JSON 导入导出。
 - **安全存储**：所有凭据保存在 VS Code `SecretStorage` 中，不内置、不上传、不共享任何账号凭据。
 - **一键切换**：通过 `Tencent-Cloud.coding-copilot` 宿主认证通道热切换当前 VS Code 会话，无需重启或重载窗口。
+- **网页中心直达**：点击账号卡片的「网页中心」或使用命令面板命令，用该账号的缓存凭据换取一次性登录码，打开网页界面中心并自动切换到对应账号，避免浏览器仍显示上一个登录用户。
 
 ### 积分与排序
 
@@ -95,6 +96,7 @@ VS Code Marketplace 需要先在 publisher 页面配置 Trusted Publishing 策�
 | `CodeBuddy Pool: 打开账号池管理窗口` | 打开完整管理面板 |
 | `CodeBuddy Pool: 快速切换账号 (QuickPick)` | 弹出账号快速切换列表 |
 | `CodeBuddy Pool: 一键切换到最优账号` | 按临期和积分规则切换 |
+| `CodeBuddy Pool: 打开当前账号的网页界面中心` | 用当前账号缓存信息打开网页中心（自动切换网页登录态） |
 | `CodeBuddy Pool: 刷新所有账号积分与状态` | 刷新全部账号并触发自动任务 |
 | `CodeBuddy Pool: 一键签到所有池内账号` | 批量签到 |
 | `CodeBuddy Pool: 一键执行所有池内账号旅行` | 批量领奖、领 Buddy 并派出 |

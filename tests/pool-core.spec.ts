@@ -21,6 +21,11 @@ import {
   isUpstreamAuthError,
   resolveCnGatewayOverride,
 } from '../src/upstream.js';
+import {
+  buildWebCenterUrl,
+  plainWebCenterUrl,
+  resolveWebCenterUrl,
+} from '../src/web-center.js';
 
 function makeFakeJwt(payload: Record<string, unknown>): string {
   const head = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url');
@@ -485,5 +490,98 @@ describe('upstream client: credits, check-in, Buddy travel, growth & CN gateway 
       expect(polled.credential.nickname).toBe('QRUser');
       expect(polled.credential.refreshToken).toBe('ref-qr');
     }
+  });
+});
+
+describe('web center SSO bridge (account-specific web login)', () => {
+  it('mints a device code with cached credentials and builds the client-login URL', async () => {
+    const cred = makeCred({
+      uid: 'uid-alice',
+      uin: '10001',
+      domain: 'www.workbuddy.cn',
+      accessToken: 'tok-alice',
+      refreshToken: 'ref-alice',
+      enterpriseId: 'ent-7',
+    });
+    const calls: { url: string; init: RequestInit }[] = [];
+    const mockFetch = vi.fn(async (url: string | URL, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      return new Response(
+        JSON.stringify({ code: 0, data: { deviceCode: 'device/abc+123' } }),
+        { status: 200 }
+      );
+    });
+
+    const url = await buildWebCenterUrl(cred, {
+      target: '/profile/growth-center',
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+
+    expect(url).toBe(
+      'https://www.workbuddy.cn/console/client-login?code=device%2Fabc%2B123&target=%2Fprofile%2Fgrowth-center'
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe('https://www.workbuddy.cn/v2/plugin/device/auth/code');
+    const headers = calls[0]?.init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe('Bearer tok-alice');
+    expect(headers['X-User-Id']).toBe('uid-alice');
+    expect(headers['X-Refresh-Token']).toBe('ref-alice');
+    expect(headers['X-Domain']).toBe('www.workbuddy.cn');
+    expect(headers['X-Enterprise-Id']).toBe('ent-7');
+  });
+
+  it('uses the global gateway and a custom target for global accounts', async () => {
+    const cred = makeCred({
+      uid: 'uid-bob',
+      domain: 'www.workbuddy.ai',
+      accessToken: 'tok-bob',
+      refreshToken: 'ref-bob',
+    });
+    const mockFetch = vi.fn(async () =>
+      new Response(JSON.stringify({ code: 0, data: { deviceCode: 'code-global' } }), {
+        status: 200,
+      })
+    );
+
+    const url = await buildWebCenterUrl(cred, {
+      target: '/profile/plans-usage',
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+    expect(url).toBe(
+      'https://www.workbuddy.ai/console/client-login?code=code-global&target=%2Fprofile%2Fplans-usage'
+    );
+  });
+
+  it('falls back to the plain page URL when no device code can be minted', async () => {
+    const cred = makeCred({
+      uid: 'uid-carol',
+      domain: 'www.workbuddy.cn',
+      accessToken: 'tok-carol',
+      refreshToken: 'ref-carol',
+    });
+    const mockFetch = vi.fn(async () =>
+      new Response(JSON.stringify({ code: 500, msg: 'fail' }), { status: 200 })
+    );
+
+    const url = await resolveWebCenterUrl(cred, {
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+    expect(url).toBe('https://www.workbuddy.cn/profile/growth-center');
+    expect(plainWebCenterUrl(cred)).toBe('https://www.workbuddy.cn/profile/growth-center');
+  });
+
+  it('never calls the network when cached credentials are incomplete', async () => {
+    const cred = makeCred({
+      uid: 'uid-dave',
+      domain: 'www.workbuddy.cn',
+      refreshToken: '',
+    });
+    const mockFetch = vi.fn(async () => new Response('{}', { status: 200 }));
+
+    const url = await resolveWebCenterUrl(cred, {
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+    expect(url).toBe('https://www.workbuddy.cn/profile/growth-center');
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 });

@@ -15,6 +15,7 @@ import {
   regionOfDomain,
 } from './ranking.js';
 import { parseTransferJson, serializeTransferJson } from './transfer.js';
+import { resolveWebCenterUrl } from './web-center.js';
 import type {
   AccountRuntimeSnapshot,
   ActivityLogEntry,
@@ -28,7 +29,6 @@ import type {
 } from './types.js';
 import {
   CodeBuddyUpstreamClient,
-  globalGatewayOf,
   isUpstreamAuthError,
   resolveCnGatewayOverride,
 } from './upstream.js';
@@ -43,13 +43,6 @@ const AUTO_CHECKIN_BACKOFF_MS = [30_000, 60_000, 2 * 60_000, 5 * 60_000, 15 * 60
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
-}
-
-function growthCenterUrlOf(cred: PoolAccountCredential): string {
-  if (regionOfDomain(cred.domain) === 'global') {
-    return `${globalGatewayOf(cred.domain)}/profile/growth-center`;
-  }
-  return 'https://www.workbuddy.cn/profile/growth-center';
 }
 
 export class AccountPoolManager implements vscode.Disposable {
@@ -638,6 +631,34 @@ export class AccountPoolManager implements vscode.Disposable {
     this.writeLog('info', '移除账号', `已移除账号「${name}」（点击本地同步可重新找回桌面登录）`, name);
   }
 
+  /**
+   * Open the account's web interface center in the system browser.
+   *
+   * Uses the cached credential to mint a short-lived SSO device code so the
+   * browser session is switched to this exact account before landing on the
+   * target page. Without this bridge the web app would keep showing whichever
+   * account the browser happened to have logged in via cookies.
+   */
+  async openWebCenterForAccount(id: string): Promise<void> {
+    let cred: PoolAccountCredential | undefined;
+    try {
+      cred = await this.ensureFreshCredential(id);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      void vscode.window.showErrorMessage(`打开网页中心失败（凭据续期失败）：${msg}`);
+      return;
+    }
+    if (!cred) {
+      void vscode.window.showWarningMessage('账号不存在或凭据不可用，无法打开网页中心');
+      return;
+    }
+
+    const name = preferredAccountName(cred);
+    const url = await resolveWebCenterUrl(cred);
+    this.writeLog('info', '打开网页中心', `正在为「${name}」打开网页界面中心`, name);
+    await vscode.env.openExternal(vscode.Uri.parse(url));
+  }
+
   async switchToAccount(id: string): Promise<boolean> {
     let cred: PoolAccountCredential | undefined;
     try {
@@ -1022,7 +1043,9 @@ export class AccountPoolManager implements vscode.Disposable {
             .showWarningMessage(`${name}：${hint}`, '打开成长中心')
             .then((choice) => {
               if (choice === '打开成长中心') {
-                void vscode.env.openExternal(vscode.Uri.parse(growthCenterUrlOf(cred)));
+                void resolveWebCenterUrl(cred).then((url) =>
+                  vscode.env.openExternal(vscode.Uri.parse(url))
+                );
               }
             });
         }
@@ -1152,7 +1175,9 @@ export class AccountPoolManager implements vscode.Disposable {
             .showWarningMessage(`${name}：${hint}`, '打开成长中心')
             .then((choice) => {
               if (choice === '打开成长中心') {
-                void vscode.env.openExternal(vscode.Uri.parse(growthCenterUrlOf(cred)));
+                void resolveWebCenterUrl(cred).then((url) =>
+                  vscode.env.openExternal(vscode.Uri.parse(url))
+                );
               }
             });
         }

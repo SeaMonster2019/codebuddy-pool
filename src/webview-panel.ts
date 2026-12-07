@@ -91,6 +91,9 @@ export class PoolWebviewPanel implements vscode.Disposable {
         case 'switchBest':
           await this.manager.switchToBestAccount();
           break;
+        case 'openWebCenter':
+          if (msg.accountId) await this.manager.openWebCenterForAccount(msg.accountId);
+          break;
         case 'refreshAll':
           await this.manager.refreshAllAccounts({ runAutoTasks: true, silentNotifications: false });
           break;
@@ -782,6 +785,7 @@ export class PoolWebviewPanel implements vscode.Disposable {
             }
             html += '<button class="btn-secondary" data-act="travelOne" data-id="' + esc(acc.id) + '" ' + (busy ? 'disabled' : '') + ' title="自动检查/领养 Buddy + 领取旅行礼物 + 派出新旅行">旅行</button>';
           }
+          html += '<button class="btn-secondary" data-act="openWebCenter" data-id="' + esc(acc.id) + '" title="用此账号缓存信息打开网页界面中心（自动切换网页登录态）">网页中心</button>';
           html += '<button class="btn-ghost" data-act="refreshOne" data-id="' + esc(acc.id) + '" ' + (busy ? 'disabled' : '') + ' title="单独刷新此账号">↻</button>';
           html += '<button class="btn-ghost btn-danger" data-act="removeOne" data-id="' + esc(acc.id) + '" title="从池中移除">✕</button>';
           html += '</div></div>';
@@ -915,6 +919,9 @@ export class PoolWebviewPanel implements vscode.Disposable {
           break;
         case 'travelOne':
           vscode.postMessage({ type: 'travelOne', accountId: id });
+          break;
+        case 'openWebCenter':
+          vscode.postMessage({ type: 'openWebCenter', accountId: id });
           break;
         case 'removeOne':
           vscode.postMessage({ type: 'removeAccount', accountId: id });

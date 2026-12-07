@@ -218,6 +218,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand('codebuddyPool.switchBest', () =>
       manager.switchToBestAccount()
     ),
+    vscode.commands.registerCommand('codebuddyPool.openWebCenter', async () => {
+      const view = manager.getViewState();
+      const active = view.activeAccount;
+      if (!active) {
+        void vscode.window.showWarningMessage('当前没有可用账号，无法打开网页中心');
+        return;
+      }
+      await manager.openWebCenterForAccount(active.id);
+    }),
     vscode.commands.registerCommand('codebuddyPool.refreshAll', () =>
       manager.refreshAllAccounts({ runAutoTasks: true, silentNotifications: false })
     ),

@@ -54,6 +54,11 @@
         "category": "CodeBuddy Pool"
       },
       {
+        "command": "codebuddyPool.openWebCenter",
+        "title": "打开当前账号的网页界面中心",
+        "category": "CodeBuddy Pool"
+      },
+      {
         "command": "codebuddyPool.refreshAll",
         "title": "刷新所有账号积分与状态",
         "category": "CodeBuddy Pool"
