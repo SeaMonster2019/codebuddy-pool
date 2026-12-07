@@ -1,18 +1,30 @@
-name: Republish to Marketplaces
+name: Build, Release and Publish
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'scripts/**'
+      - 'resources/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.json'
+      - '.vscodeignore'
+      - '.github/workflows/publish.yml'
   workflow_dispatch:
 
 concurrency:
-  group: republish-marketplaces-${{ github.ref }}
-  cancel-in-progress: false
+  group: build-release-publish-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
   id-token: write
 
 jobs:
-  republish:
+  build-release-publish:
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -52,6 +64,26 @@ jobs:
 
       - name: Package VSIX
         run: npx @vscode/vsce package --no-dependencies --readme-path MARKETPLACE.md --out "codebuddy-pool-${{ steps.package.outputs.version }}.vsix"
+
+      - name: Upload VSIX artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: codebuddy-pool-${{ steps.package.outputs.version }}
+          path: codebuddy-pool-${{ steps.package.outputs.version }}.vsix
+          if-no-files-found: error
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: v${{ steps.package.outputs.version }}
+          name: v${{ steps.package.outputs.version }}
+          files: codebuddy-pool-${{ steps.package.outputs.version }}.vsix
+          generate_release_notes: true
+          overwrite_files: true
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publish to VS Code Marketplace
         run: npx @vscode/vsce publish --packagePath "codebuddy-pool-${{ steps.package.outputs.version }}.vsix" --oidc --skip-duplicate

@@ -7,7 +7,7 @@
 [![VS Code](https://img.shields.io/badge/Visual%20Studio%20Code-%5E1.85-007ACC?logo=visualstudiocode&logoColor=white)](https://code.visualstudio.com/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![GitHub](https://img.shields.io/badge/github-SeaMonster2019%2Fcodebuddy--pool-blue)](https://github.com/SeaMonster2019/codebuddy-pool)
-[![Build and Release](https://github.com/SeaMonster2019/codebuddy-pool/actions/workflows/release.yml/badge.svg)](https://github.com/SeaMonster2019/codebuddy-pool/actions/workflows/release.yml)
+[![Build and Release](https://github.com/SeaMonster2019/codebuddy-pool/actions/workflows/publish.yml/badge.svg)](https://github.com/SeaMonster2019/codebuddy-pool/actions/workflows/publish.yml)
 [![Releases](https://img.shields.io/github/v/release/SeaMonster2019/codebuddy-pool?include_prereleases)](https://github.com/SeaMonster2019/codebuddy-pool/releases)
 
 轻量、专注的 **VS Code CodeBuddy / WorkBuddy 多账号池管理扩展**。把本机已登录账号、扫码新增账号和手动 Token 统一收纳到一个面板里，提供积分监控、临期提醒、无感切换、自动签到、Buddy 自动领养与自动旅行闭环。
@@ -77,7 +77,7 @@ npm run package
 | VS Code Marketplace | Visual Studio Code | Trusted Publishing / OIDC，无需 PAT |
 | Open VSX Registry | Cursor、VSCodium、Windsurf、Trae 等 | `OVSX_PAT` |
 
-`.github/workflows/publish.yml` 会在推送 `v*` 标签或手动触发时自动构建、打包并发布。
+`.github/workflows/publish.yml` 只在关键文件变更推送到 `main` 或手动触发时自动构建、打包并发布；`README.md`、`MARKETPLACE.md` 等描述类文件变更不会触发打包发布。
 
 VS Code Marketplace 需要先在 publisher 页面配置 Trusted Publishing 策略：`Repository owner` 为 `SeaMonster2019`，`Repository` 为 `codebuddy-pool`，`Workflow` 为 `publish.yml`。Open VSX 需要配置仓库 Secret `OVSX_PAT`；未配置时该市场会自动跳过。
 
