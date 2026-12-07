@@ -7,6 +7,8 @@
 [![VS Code](https://img.shields.io/badge/Visual%20Studio%20Code-%5E1.85-007ACC?logo=visualstudiocode&logoColor=white)](https://code.visualstudio.com/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![GitHub](https://img.shields.io/badge/github-SeaMonster2019%2Fcodebuddy--pool-blue)](https://github.com/SeaMonster2019/codebuddy-pool)
+[![Build and Release](https://github.com/SeaMonster2019/codebuddy-pool/actions/workflows/release.yml/badge.svg)](https://github.com/SeaMonster2019/codebuddy-pool/actions/workflows/release.yml)
+[![Releases](https://img.shields.io/github/v/release/SeaMonster2019/codebuddy-pool?include_prereleases)](https://github.com/SeaMonster2019/codebuddy-pool/releases)
 
 轻量、专注的 **VS Code CodeBuddy / WorkBuddy 多账号池管理扩展**。把本机已登录账号、扫码新增账号和手动 Token 统一收纳到一个面板里，提供积分监控、临期提醒、无感切换、自动签到、Buddy 自动领养与自动旅行闭环。
 
@@ -39,6 +41,8 @@
 ## 安装
 
 ### 方式一：从 VSIX 安装
+
+每次推送到 `main` 分支后，GitHub Actions 会自动执行类型检查、单元测试、`npm run build`，并把生成的 VSIX 上传到对应版本的 [Releases](https://github.com/SeaMonster2019/codebuddy-pool/releases) 页面。
 
 在本仓库 [Releases](https://github.com/SeaMonster2019/codebuddy-pool/releases) 下载最新的 `codebuddy-pool-*.vsix`，然后在 VS Code 中：
 
