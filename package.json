@@ -141,8 +141,9 @@
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/vscode": "^1.85.0",
-    "@vscode/vsce": "^4.1.1",
+    "@vscode/vsce": "4.1.1",
     "esbuild": "^0.24.2",
+    "ovsx": "1.4.0",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8"
   }

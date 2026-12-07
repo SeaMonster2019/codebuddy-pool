@@ -1,32 +1,46 @@
-name: Build and Release
+name: Build, Release and Publish
 
 on:
   push:
     branches:
       - main
+    paths:
+      - 'src/**'
+      - 'scripts/**'
+      - 'resources/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.json'
+      - '.vscodeignore'
   workflow_dispatch:
 
 concurrency:
-  group: build-release-${{ github.ref }}
+  group: build-release-publish-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
-  build-and-release:
+  build-release-publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      OVSX_PAT: ${{ secrets.OVSX_PAT }}
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
@@ -51,14 +65,14 @@ jobs:
         run: npx @vscode/vsce package --no-dependencies --readme-path MARKETPLACE.md --out "codebuddy-pool-${{ steps.package.outputs.version }}.vsix"
 
       - name: Upload VSIX artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: codebuddy-pool-${{ steps.package.outputs.version }}
           path: codebuddy-pool-${{ steps.package.outputs.version }}.vsix
           if-no-files-found: error
 
       - name: Create or update GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: v${{ steps.package.outputs.version }}
           name: v${{ steps.package.outputs.version }}
@@ -69,3 +83,14 @@ jobs:
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish to VS Code Marketplace
+        run: npx @vscode/vsce publish --packagePath "codebuddy-pool-${{ steps.package.outputs.version }}.vsix" --oidc --skip-duplicate
+
+      - name: Publish to Open VSX Registry
+        if: env.OVSX_PAT != ''
+        run: npx ovsx publish "codebuddy-pool-${{ steps.package.outputs.version }}.vsix" --skip-duplicate
+
+      - name: Report missing Open VSX token
+        if: env.OVSX_PAT == ''
+        run: echo "OVSX_PAT secret is not configured; Open VSX publish step was skipped."
