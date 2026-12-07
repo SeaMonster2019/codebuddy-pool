@@ -90,7 +90,16 @@ jobs:
 
       - name: Publish to Open VSX Registry
         if: env.OVSX_PAT != ''
-        run: npx ovsx publish "codebuddy-pool-${{ steps.package.outputs.version }}.vsix" --skip-duplicate
+        run: |
+          set +e
+          output="$(npx ovsx publish "codebuddy-pool-${{ steps.package.outputs.version }}.vsix" --skip-duplicate 2>&1)"
+          code=$?
+          printf '%s\n' "$output"
+          if [ "$code" -ne 0 ] && printf '%s' "$output" | grep -q "isn't active and therefore not visible"; then
+            echo "Open VSX extension is uploaded but inactive pending namespace ownership approval; treating as non-fatal."
+            exit 0
+          fi
+          exit "$code"
 
       - name: Report missing Open VSX token
         if: env.OVSX_PAT == ''
