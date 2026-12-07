@@ -54,7 +54,7 @@
 也可以使用命令行覆盖安装：
 
 ```bash
-code --install-extension codebuddy-pool-0.1.1.vsix --force
+code --install-extension codebuddy-pool-0.1.2.vsix --force
 ```
 
 安装后执行 `Developer: Reload Window` 重新加载窗口。
@@ -66,7 +66,7 @@ npm install
 npm run package
 ```
 
-生成的安装包位于项目根目录：`codebuddy-pool-0.1.1.vsix`。
+生成的安装包位于项目根目录：`codebuddy-pool-0.1.2.vsix`。
 
 ## 市场发布
 

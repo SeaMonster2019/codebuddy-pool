@@ -52,7 +52,7 @@ jobs:
         run: npm run build
 
       - name: Package VSIX
-        run: npx @vscode/vsce package --no-dependencies --out "codebuddy-pool-${{ steps.package.outputs.version }}.vsix"
+        run: npx @vscode/vsce package --no-dependencies --readme-path MARKETPLACE.md --out "codebuddy-pool-${{ steps.package.outputs.version }}.vsix"
 
       - name: Publish to VS Code Marketplace
         run: npx @vscode/vsce publish --packagePath "codebuddy-pool-${{ steps.package.outputs.version }}.vsix" --oidc --skip-duplicate

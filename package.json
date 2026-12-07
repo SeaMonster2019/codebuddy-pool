@@ -1,8 +1,8 @@
 {
   "name": "codebuddy-pool",
   "displayName": "CodeBuddy Account Pool",
-  "description": "CodeBuddy / WorkBuddy 多账号池管理扩展：右下角积分角标、一键无感热切换 VS Code 账号、自动每日签到、积分明细与临期预警、自动领养激活 Buddy 与多账号自动旅行。",
-  "version": "0.1.1",
+  "description": "CodeBuddy / WorkBuddy 账号池：积分监控、临期提醒、无感切换、自动签到、Buddy 自动领养与旅行托管。",
+  "version": "0.1.2",
   "publisher": "codebuddy-pool",
   "license": "MIT",
   "icon": "resources/icon.png",
@@ -136,7 +136,7 @@
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "package": "npm run build && npx @vscode/vsce package --no-dependencies"
+    "package": "npm run build && npx @vscode/vsce package --no-dependencies --readme-path MARKETPLACE.md"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
