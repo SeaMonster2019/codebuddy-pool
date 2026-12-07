@@ -12,13 +12,13 @@ concurrency:
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   publish:
     runs-on: ubuntu-latest
 
     env:
-      VSCE_PAT: ${{ secrets.VSCE_PAT }}
       OVSX_PAT: ${{ secrets.OVSX_PAT }}
 
     steps:
@@ -30,7 +30,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
@@ -55,13 +55,12 @@ jobs:
         run: npx @vscode/vsce package --no-dependencies --out "codebuddy-pool-${{ steps.package.outputs.version }}.vsix"
 
       - name: Publish to VS Code Marketplace
-        if: env.VSCE_PAT != ''
-        run: npx @vscode/vsce publish --packagePath "codebuddy-pool-${{ steps.package.outputs.version }}.vsix" --pat "$VSCE_PAT" --skip-duplicate
+        run: npx @vscode/vsce publish --packagePath "codebuddy-pool-${{ steps.package.outputs.version }}.vsix" --oidc --skip-duplicate
 
       - name: Publish to Open VSX Registry
         if: env.OVSX_PAT != ''
         run: npx --yes ovsx publish "codebuddy-pool-${{ steps.package.outputs.version }}.vsix" --pat "$OVSX_PAT" --skip-duplicate
 
-      - name: Report missing tokens
-        if: env.VSCE_PAT == '' && env.OVSX_PAT == ''
-        run: echo "No VSCE_PAT or OVSX_PAT secret configured; marketplace publish steps were skipped."
+      - name: Report missing Open VSX token
+        if: env.OVSX_PAT == ''
+        run: echo "OVSX_PAT secret is not configured; Open VSX publish step was skipped."
