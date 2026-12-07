@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="resources/icon.png" alt="CodeBuddy Pool" width="128" />
+  <img src="resources/codebuddy-pool-icon-v2.png" alt="CodeBuddy Pool" width="128" />
 </p>
 
 # CodeBuddy Pool
