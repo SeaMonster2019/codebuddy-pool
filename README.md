@@ -68,6 +68,17 @@ npm run package
 
 生成的安装包位于项目根目录：`codebuddy-pool-0.1.1.vsix`。
 
+## 市场发布
+
+扩展支持发布到两个互相独立的市场：
+
+| 市场 | 覆盖编辑器 | 发布凭据 |
+| --- | --- | --- |
+| VS Code Marketplace | Visual Studio Code | `VSCE_PAT` |
+| Open VSX Registry | Cursor、VSCodium、Windsurf、Trae 等 | `OVSX_PAT` |
+
+`.github/workflows/publish.yml` 会在推送 `v*` 标签或手动触发时自动构建、打包并发布到已配置凭据的市场。没有配置令牌的市场会自动跳过，不影响其他市场发布。
+
 ## 快速使用
 
 1. 点击右下角状态栏角标，打开账号池管理窗口。
