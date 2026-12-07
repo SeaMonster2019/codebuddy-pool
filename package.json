@@ -1,0 +1,149 @@
+{
+  "name": "codebuddy-pool",
+  "displayName": "CodeBuddy Account Pool",
+  "description": "CodeBuddy / WorkBuddy 多账号池管理扩展：右下角积分角标、一键无感热切换 VS Code 账号、自动每日签到、积分明细与临期预警、自动领养激活 Buddy 与多账号自动旅行。",
+  "version": "0.1.1",
+  "publisher": "codebuddy-pool",
+  "license": "MIT",
+  "icon": "resources/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SeaMonster2019/codebuddy-pool.git"
+  },
+  "bugs": {
+    "url": "https://github.com/SeaMonster2019/codebuddy-pool/issues"
+  },
+  "homepage": "https://github.com/SeaMonster2019/codebuddy-pool#readme",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "codebuddy",
+    "workbuddy",
+    "account pool",
+    "checkin",
+    "credits",
+    "buddy travel",
+    "账号池",
+    "签到",
+    "积分",
+    "自动旅行"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "codebuddyPool.openPanel",
+        "title": "打开账号池管理窗口",
+        "category": "CodeBuddy Pool"
+      },
+      {
+        "command": "codebuddyPool.quickSwitch",
+        "title": "快速切换账号 (QuickPick)",
+        "category": "CodeBuddy Pool"
+      },
+      {
+        "command": "codebuddyPool.switchBest",
+        "title": "一键切换到最优账号（临期/高分优先）",
+        "category": "CodeBuddy Pool"
+      },
+      {
+        "command": "codebuddyPool.refreshAll",
+        "title": "刷新所有账号积分与状态",
+        "category": "CodeBuddy Pool"
+      },
+      {
+        "command": "codebuddyPool.checkinAll",
+        "title": "一键签到所有池内账号",
+        "category": "CodeBuddy Pool"
+      },
+      {
+        "command": "codebuddyPool.travelAll",
+        "title": "一键执行所有池内账号旅行（自动领Buddy+领奖+出发）",
+        "category": "CodeBuddy Pool"
+      },
+      {
+        "command": "codebuddyPool.claimBuddyAll",
+        "title": "一键为所有池内账号自动领养/开盒/激活 Buddy",
+        "category": "CodeBuddy Pool"
+      },
+      {
+        "command": "codebuddyPool.syncLocal",
+        "title": "从本机 VS Code / 桌面端同步已登录账号",
+        "category": "CodeBuddy Pool"
+      },
+      {
+        "command": "codebuddyPool.oauthLogin",
+        "title": "扫码 / 网页登录添加新账号",
+        "category": "CodeBuddy Pool"
+      },
+      {
+        "command": "codebuddyPool.showLogs",
+        "title": "显示运行日志",
+        "category": "CodeBuddy Pool"
+      }
+    ],
+    "configuration": {
+      "title": "CodeBuddy Account Pool",
+      "properties": {
+        "codebuddyPool.autoCheckin": {
+          "type": "boolean",
+          "default": true,
+          "description": "每日自动为勾选入池的国内个人账号执行签到（先查状态，已签不重复请求）"
+        },
+        "codebuddyPool.autoTravel": {
+          "type": "boolean",
+          "default": true,
+          "description": "自动为勾选入池的账号领取已完成旅行积分并派出新一趟旅行（支持到点自动收菜再出发）"
+        },
+        "codebuddyPool.autoClaimBuddy": {
+          "type": "boolean",
+          "default": true,
+          "description": "自动签署成长协议、接取/领取已完成成长任务、领养首只 Buddy、用积攒能量开盲盒并激活 Buddy（解决 no active buddy 无法旅行问题）"
+        },
+        "codebuddyPool.autoRedeemGrowth": {
+          "type": "boolean",
+          "default": false,
+          "description": "每日自动检查并兑换成长中心已解锁的连签里程碑奖励（7天/14天/28天）"
+        },
+        "codebuddyPool.refreshIntervalMinutes": {
+          "type": "number",
+          "default": 30,
+          "minimum": 0,
+          "maximum": 1440,
+          "description": "后台自动刷新积分、签到与旅行状态的间隔（分钟，设为 0 关闭定时轮询）"
+        },
+        "codebuddyPool.statusBarCompact": {
+          "type": "boolean",
+          "default": false,
+          "description": "右下角角标使用极简模式（仅显示闪电图标与当前账号剩余积分，不显示账号昵称）"
+        },
+        "codebuddyPool.cnGatewayBase": {
+          "type": "string",
+          "default": "",
+          "description": "可选：自定义国内版网关地址（例如 https://wb.tencentbuddy.com），留空使用默认网关"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "package": "npm run build && npx @vscode/vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.2.1",
+    "esbuild": "^0.24.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
