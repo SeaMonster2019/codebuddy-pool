@@ -406,20 +406,46 @@ export class PoolWebviewPanel implements vscode.Disposable {
       box-shadow: 0 0 0 1px rgba(55, 148, 255, 0.28);
     }
     .acc-main {
-      display: flex;
+      display: grid;
+      grid-template-columns: minmax(240px, 1.3fr) minmax(280px, 1fr) auto;
       align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
+      gap: 12px 16px;
     }
-    .acc-left { display: flex; align-items: center; gap: 10px; min-width: 220px; flex: 1; }
+    .acc-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
     .acc-rank {
       font-size: 11px;
       color: var(--muted);
       font-variant-numeric: tabular-nums;
       min-width: 22px;
+      flex-shrink: 0;
     }
-    .acc-name { font-weight: 600; font-size: 14px; }
+    .acc-id { flex: 1; min-width: 0; }
+    .acc-identity-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+    .acc-subrow { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 2px; white-space: nowrap; }
+    .acc-uid {
+      max-width: 132px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 1;
+    }
+    .acc-expiry {
+      color: var(--muted);
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+    .acc-name {
+      font-weight: 600;
+      font-size: 14px;
+      max-width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
     .badge {
       display: inline-flex;
       align-items: center;
@@ -437,15 +463,30 @@ export class PoolWebviewPanel implements vscode.Disposable {
     .badge-warn { background: rgba(210, 153, 34, 0.16); color: var(--warn); }
 
     .acc-metrics {
-      display: flex;
+      display: grid;
+      grid-template-columns: minmax(96px, 1.1fr) minmax(80px, 0.8fr) minmax(104px, 1.1fr);
       align-items: center;
-      gap: 18px;
-      flex-wrap: wrap;
+      gap: 12px;
+      min-width: 0;
     }
-    .metric { display: flex; flex-direction: column; min-width: 115px; }
+    .metric { display: flex; flex-direction: column; min-width: 0; }
     .metric-label { font-size: 11px; color: var(--muted); }
     .metric-val { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
     .credits-num { font-size: 16px; font-weight: 700; cursor: pointer; text-decoration: underline dotted rgba(128,128,128,0.5); }
+    .btn-group { justify-content: flex-end; }
+
+    @media (max-width: 900px) {
+      .acc-main { grid-template-columns: minmax(0, 1fr) auto; }
+      .acc-left { grid-area: 1 / 1; }
+      .btn-group { grid-area: 1 / 2; }
+      .acc-metrics { grid-area: 2 / 1 / 3 / 3; }
+    }
+    @media (max-width: 620px) {
+      .acc-main { grid-template-columns: minmax(0, 1fr); }
+      .acc-left { grid-area: 1 / 1; }
+      .btn-group { grid-area: 2 / 1; justify-content: flex-start; }
+      .acc-metrics { grid-area: 3 / 1; }
+    }
 
     .pkg-drawer {
       margin-top: 10px;
@@ -737,6 +778,10 @@ export class PoolWebviewPanel implements vscode.Disposable {
           const soon = (acc.credits?.expiringSoon || 0) + (acc.credits?.resettingSoon || 0);
           const expanded = expandedAccountIds.has(acc.id);
           const needsBuddy = acc.travel?.state === 'no_buddy';
+          const expiryText = acc.expiresAtMs ? fmtTime(acc.expiresAtMs).slice(0, 10) : '未知';
+          const expiryTitle = acc.expiresAtMs
+            ? '有效期至 ' + fmtTime(acc.expiresAtMs)
+            : '未获取到有效期（凭据来源未提供到期时间）';
 
           html += '<div class="account-card ' + (acc.isActive ? 'active-card' : '') + '">';
           html += '<div class="acc-main">';
@@ -745,16 +790,19 @@ export class PoolWebviewPanel implements vscode.Disposable {
           html += '<div class="acc-left">';
           html += '<input type="checkbox" data-act="togglePool" data-id="' + esc(acc.id) + '" ' + (acc.inPool ? 'checked' : '') + ' title="勾选加入自动签到/旅行池" />';
           html += '<span class="acc-rank">#' + acc.rank + '</span>';
-          html += '<div>';
-          html += '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">';
-          html += '<span class="acc-name">' + esc(acc.name) + '</span>';
+          html += '<div class="acc-id">';
+          html += '<div class="acc-identity-row">';
+          html += '<span class="acc-name" title="' + esc(acc.name) + '">' + esc(acc.name) + '</span>';
           html += '<span class="badge ' + (acc.region === 'cn' ? 'badge-cn' : 'badge-global') + '">' + (acc.region === 'cn' ? 'CN' : 'Global') + '</span>';
           if (acc.enterprise) html += '<span class="badge badge-ent">企业</span>';
           if (acc.isActive) html += '<span class="badge badge-active">● 当前使用</span>';
           if (acc.authRejected) html += '<span class="badge badge-err">凭据已失效</span>';
           if (soon > 0) html += '<span class="badge badge-warn" title="3天内即将过期或月度重置">🔥 ' + fmtNum(soon) + ' 临期</span>';
           html += '</div>';
-          html += '<div class="subtitle">UID: ' + esc(acc.uid.slice(0, 12)) + (acc.expiresAtMs ? ' · 有效期至 ' + fmtTime(acc.expiresAtMs).slice(0, 10) : '') + '</div>';
+          html += '<div class="acc-subrow">';
+          html += '<span class="acc-uid" title="' + esc(acc.uid) + '">UID: ' + esc(acc.uid.slice(0, 12)) + '</span>';
+          html += '<span class="acc-expiry" title="' + esc(expiryTitle) + '">有效期至 ' + expiryText + '</span>';
+          html += '</div>';
           html += '</div></div>';
 
           // Middle metrics
