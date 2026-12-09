@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { mergeIndexes } from '../src/chat-history-sync.js';
 import {
   credentialFromManualToken,
   decodeJwtClaims,
@@ -583,5 +584,32 @@ describe('web center SSO bridge (account-specific web login)', () => {
     });
     expect(url).toBe('https://www.workbuddy.cn/profile/growth-center');
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('chat history merge on account switch', () => {
+  it('puts previous account conversations first and keeps their version on conflict', () => {
+    const merged = mergeIndexes(
+      {
+        conversations: [
+          { id: 'a1', title: 'A version' },
+          { id: 'a2', title: 'A second' },
+          { id: 'a3', title: 'A third' },
+        ],
+        current: 'a3',
+      },
+      {
+        conversations: [
+          { id: 'b1', title: 'B first' },
+          { id: 'b2', title: 'B second' },
+          { id: 'a1', title: 'B version' },
+        ],
+        current: 'b1',
+      }
+    );
+
+    expect(merged.conversations.map((c) => c.id)).toEqual(['a1', 'a2', 'a3', 'b1', 'b2']);
+    expect(merged.conversations[0]?.title).toBe('A version');
+    expect(merged.current).toBe('b1');
   });
 });

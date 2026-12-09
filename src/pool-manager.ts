@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
+import { syncChatHistoryBetweenAccounts } from './chat-history-sync.js';
 import { getActiveIdeAccountInfo, switchIdeToAccount } from './ide-switcher.js';
 import {
   credentialFromManualToken,
@@ -135,6 +136,7 @@ export class AccountPoolManager implements vscode.Disposable {
       autoClaimBuddy: cfg.get<boolean>('autoClaimBuddy', true),
       autoRedeemGrowth: cfg.get<boolean>('autoRedeemGrowth', false),
       renewOnStartup: cfg.get<boolean>('renewOnStartup', false),
+      syncChatOnSwitch: cfg.get<boolean>('syncChatOnSwitch', false),
       refreshIntervalMinutes: cfg.get<number>('refreshIntervalMinutes', 30),
       statusBarCompact: cfg.get<boolean>('statusBarCompact', false),
       cnGatewayBase: cfg.get<string>('cnGatewayBase', ''),
@@ -746,9 +748,38 @@ export class AccountPoolManager implements vscode.Disposable {
     this.busyAction = `正在切换到 ${name}…`;
     this._onDidChange.fire();
 
+    let undoChatSync: (() => void) | undefined;
+    if (this.getSettings().syncChatOnSwitch) {
+      const previous = this.state.activeAccountId
+        ? this.credentials.get(this.state.activeAccountId)
+        : undefined;
+      if (previous && previous.uid !== cred.uid) {
+        try {
+          const workspacePath =
+            vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ??
+            vscode.workspace.workspaceFile?.fsPath ??
+            '';
+          const result = syncChatHistoryBetweenAccounts(
+            previous.uid,
+            cred.uid,
+            workspacePath,
+            (m) => this.logChannel.appendLine(m)
+          );
+          undoChatSync = result.undo;
+          if (result.message) {
+            this.writeLog(result.changed ? 'success' : 'warn', '聊天同步', result.message, name);
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          this.writeLog('warn', '聊天同步', `合并会话失败（不影响切换）：${msg}`, name);
+        }
+      }
+    }
+
     try {
       const res = await switchIdeToAccount(cred, (m) => this.logChannel.appendLine(m));
       if (!res.ok) {
+        undoChatSync?.();
         this.writeLog('warn', '切换账号', res.error ?? '切换失败', name);
         void vscode.window.showWarningMessage(`切换「${name}」失败，账号池状态未变更：${res.error ?? '未知原因'}`);
         return false;
@@ -759,6 +790,12 @@ export class AccountPoolManager implements vscode.Disposable {
       this.writeLog('success', '切换账号', `已无感切换 VS Code CodeBuddy 至「${name}」`, name);
       void vscode.window.showInformationMessage(`已切换 CodeBuddy 账号至：${name}`);
       return true;
+    } catch (err) {
+      undoChatSync?.();
+      const msg = err instanceof Error ? err.message : String(err);
+      this.writeLog('error', '切换账号', msg, name);
+      void vscode.window.showErrorMessage(`切换账号失败：${msg}`);
+      return false;
     } finally {
       this.busyAction = undefined;
       this._onDidChange.fire();

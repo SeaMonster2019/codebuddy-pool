@@ -889,6 +889,9 @@ export class PoolWebviewPanel implements vscode.Disposable {
       html += '<div class="setting-row"><div><div><strong>启动时自动刷新账号有效期</strong></div><div class="setting-desc">勾选后每次扩展启动都会用 refreshToken 换取新 token 以延长有效期；不勾选则启动时不续期</div></div>';
       html += '<input type="checkbox" data-setting="renewOnStartup" ' + (state.settings.renewOnStartup ? 'checked' : '') + ' /></div>';
 
+      html += '<div class="setting-row"><div><div><strong>切换时同步聊天记录</strong></div><div class="setting-desc">切换账号时把前一个账号的会话合并到新账号，重复会话以前一个账号版本为准</div></div>';
+      html += '<input type="checkbox" data-setting="syncChatOnSwitch" ' + (state.settings.syncChatOnSwitch ? 'checked' : '') + ' /></div>';
+
       html += '<div class="setting-row"><div><div><strong>右下角极简角标</strong></div><div class="setting-desc">状态栏仅展示闪电图标与积分数字，隐藏昵称</div></div>';
       html += '<input type="checkbox" data-setting="statusBarCompact" ' + (state.settings.statusBarCompact ? 'checked' : '') + ' /></div>';
 

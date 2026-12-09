@@ -2,7 +2,7 @@
   "name": "codebuddy-pool",
   "displayName": "CodeBuddy Account Pool",
   "description": "CodeBuddy / WorkBuddy 账号池：积分监控、临期提醒、无感切换、自动签到、Buddy 自动领养与旅行托管。",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "publisher": "codebuddy-pool",
   "license": "MIT",
   "icon": "resources/icon.png",
@@ -121,6 +121,11 @@
           "type": "boolean",
           "default": false,
           "description": "扩展启动时用 refreshToken 换取新 accessToken 以延长账号有效期（需要账号已保存 refreshToken）"
+        },
+        "codebuddyPool.syncChatOnSwitch": {
+          "type": "boolean",
+          "default": false,
+          "description": "切换账号时把前一个账号的聊天会话合并到新账号，重复会话以前一个账号版本为准"
         },
         "codebuddyPool.refreshIntervalMinutes": {
           "type": "number",

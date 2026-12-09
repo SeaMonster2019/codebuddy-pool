@@ -180,6 +180,7 @@ export interface PoolSettingsView {
   autoClaimBuddy: boolean;
   autoRedeemGrowth: boolean;
   renewOnStartup: boolean;
+  syncChatOnSwitch: boolean;
   refreshIntervalMinutes: number;
   statusBarCompact: boolean;
   cnGatewayBase: string;
