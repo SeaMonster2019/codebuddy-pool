@@ -461,6 +461,8 @@ export class PoolWebviewPanel implements vscode.Disposable {
     .badge-active { background: rgba(46, 160, 67, 0.18); color: var(--ok); border-color: rgba(46, 160, 67, 0.35); }
     .badge-err { background: rgba(248, 81, 73, 0.16); color: var(--err); }
     .badge-warn { background: rgba(210, 153, 34, 0.16); color: var(--warn); }
+    .badge-renew { background: rgba(55, 148, 255, 0.12); color: var(--accent); }
+    .badge-no-renew { background: transparent; color: var(--muted); border-color: var(--border); }
 
     .acc-metrics {
       display: grid;
@@ -794,6 +796,9 @@ export class PoolWebviewPanel implements vscode.Disposable {
           html += '<div class="acc-identity-row">';
           html += '<span class="acc-name" title="' + esc(acc.name) + '">' + esc(acc.name) + '</span>';
           html += '<span class="badge ' + (acc.region === 'cn' ? 'badge-cn' : 'badge-global') + '">' + (acc.region === 'cn' ? 'CN' : 'Global') + '</span>';
+          html += '<span class="badge ' + (acc.hasRefreshToken ? 'badge-renew' : 'badge-no-renew') + '" title="' +
+            (acc.hasRefreshToken ? '已保存 refreshToken，扩展启动时会尝试续期' : '未保存 refreshToken，无法自动续期；请重新登录') +
+            '">' + (acc.hasRefreshToken ? '🔄 可续期' : '无刷新令牌') + '</span>';
           if (acc.enterprise) html += '<span class="badge badge-ent">企业</span>';
           if (acc.isActive) html += '<span class="badge badge-active">● 当前使用</span>';
           if (acc.authRejected) html += '<span class="badge badge-err">凭据已失效</span>';
@@ -867,7 +872,7 @@ export class PoolWebviewPanel implements vscode.Disposable {
       // Bottom Grid: Settings + Activity Logs
       html += '<div class="bottom-grid">';
       html += '<div class="panel-box">';
-      html += '<h2 class="panel-title">自动化与角标设置</h2>';
+      html += '<h2 class="panel-title">设置</h2>';
 
       html += '<div class="setting-row"><div><div><strong>每天自动签到</strong></div><div class="setting-desc">后台为池内国内个人号自动签到（先读状态，已签不重复写）</div></div>';
       html += '<input type="checkbox" data-setting="autoCheckin" ' + (state.settings.autoCheckin ? 'checked' : '') + ' /></div>';
@@ -880,6 +885,9 @@ export class PoolWebviewPanel implements vscode.Disposable {
 
       html += '<div class="setting-row"><div><div><strong>自动兑换成长连签里程碑</strong></div><div class="setting-desc">自动领取已解锁的 7天 / 14天 / 28天 奖励</div></div>';
       html += '<input type="checkbox" data-setting="autoRedeemGrowth" ' + (state.settings.autoRedeemGrowth ? 'checked' : '') + ' /></div>';
+
+      html += '<div class="setting-row"><div><div><strong>启动时自动刷新账号有效期</strong></div><div class="setting-desc">勾选后每次扩展启动都会用 refreshToken 换取新 token 以延长有效期；不勾选则启动时不续期</div></div>';
+      html += '<input type="checkbox" data-setting="renewOnStartup" ' + (state.settings.renewOnStartup ? 'checked' : '') + ' /></div>';
 
       html += '<div class="setting-row"><div><div><strong>右下角极简角标</strong></div><div class="setting-desc">状态栏仅展示闪电图标与积分数字，隐藏昵称</div></div>';
       html += '<input type="checkbox" data-setting="statusBarCompact" ' + (state.settings.statusBarCompact ? 'checked' : '') + ' /></div>';

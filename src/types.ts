@@ -179,6 +179,7 @@ export interface PoolSettingsView {
   autoTravel: boolean;
   autoClaimBuddy: boolean;
   autoRedeemGrowth: boolean;
+  renewOnStartup: boolean;
   refreshIntervalMinutes: number;
   statusBarCompact: boolean;
   cnGatewayBase: string;

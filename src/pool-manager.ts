@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import { getActiveIdeAccountInfo, switchIdeToAccount } from './ide-switcher.js';
 import {
   credentialFromManualToken,
+  decodeJwtClaims,
   scanDesktopAuthFiles,
   scanIdeSessions,
 } from './local-discovery.js';
@@ -68,7 +69,7 @@ export class AccountPoolManager implements vscode.Disposable {
     pollTimer?: ReturnType<typeof setInterval>;
   };
 
-  private refreshInFlight = new Map<string, Promise<PoolAccountCredential>>();
+  private refreshInFlight = new Map<string, Promise<PoolAccountCredential | undefined>>();
   private pollTimer?: ReturnType<typeof setInterval>;
   private travelWakeTimer?: ReturnType<typeof setTimeout>;
   private checkinRetryTimer?: ReturnType<typeof setTimeout>;
@@ -133,6 +134,7 @@ export class AccountPoolManager implements vscode.Disposable {
       autoTravel: cfg.get<boolean>('autoTravel', true),
       autoClaimBuddy: cfg.get<boolean>('autoClaimBuddy', true),
       autoRedeemGrowth: cfg.get<boolean>('autoRedeemGrowth', false),
+      renewOnStartup: cfg.get<boolean>('renewOnStartup', false),
       refreshIntervalMinutes: cfg.get<number>('refreshIntervalMinutes', 30),
       statusBarCompact: cfg.get<boolean>('statusBarCompact', false),
       cnGatewayBase: cfg.get<string>('cnGatewayBase', ''),
@@ -166,7 +168,11 @@ export class AccountPoolManager implements vscode.Disposable {
     await this.detectCurrentIdeActiveAccount();
 
     this.schedulePeriodicPoll();
-    void this.refreshAllAccounts({ runAutoTasks: true, silentNotifications: false });
+    void this.refreshAllAccounts({
+      runAutoTasks: true,
+      silentNotifications: false,
+      forceRefreshTokens: this.getSettings().renewOnStartup,
+    });
   }
 
   private async loadFromStorage(): Promise<void> {
@@ -325,21 +331,49 @@ export class AccountPoolManager implements vscode.Disposable {
     };
   }
 
-  private upsertCredential(incoming: PoolAccountCredential, autoJoinPool = true): boolean {
+  private isCredentialNewer(
+    candidate: PoolAccountCredential,
+    baseline: PoolAccountCredential
+  ): boolean {
+    const candidateRefresh = candidate.lastRefreshAtMs ?? 0;
+    const baselineRefresh = baseline.lastRefreshAtMs ?? 0;
+    if (candidateRefresh !== baselineRefresh) return candidateRefresh > baselineRefresh;
+    const candidateExpiry = candidate.expiresAtMs ?? 0;
+    const baselineExpiry = baseline.expiresAtMs ?? 0;
+    if (candidateExpiry !== baselineExpiry) return candidateExpiry > baselineExpiry;
+    return false;
+  }
+
+  private upsertCredential(
+    incoming: PoolAccountCredential,
+    autoJoinPool = true,
+    options?: { preferExistingToken?: boolean }
+  ): boolean {
     const existing = this.credentials.get(incoming.id);
-    const merged: PoolAccountCredential = existing
-      ? {
-          ...existing,
-          ...incoming,
-          refreshToken: incoming.refreshToken || existing.refreshToken,
-          displayName: incoming.displayName ?? existing.displayName,
-          enterpriseUserName: incoming.enterpriseUserName ?? existing.enterpriseUserName,
-          nickname: incoming.nickname ?? existing.nickname,
-          avatarUrl: incoming.avatarUrl ?? existing.avatarUrl,
-          uin: incoming.uin ?? existing.uin,
-          rawAccounts: incoming.rawAccounts ?? existing.rawAccounts,
-        }
-      : incoming;
+    let merged: PoolAccountCredential;
+    if (!existing) {
+      merged = incoming;
+    } else {
+      merged = {
+        ...existing,
+        ...incoming,
+        refreshToken: incoming.refreshToken || existing.refreshToken,
+        displayName: incoming.displayName ?? existing.displayName,
+        enterpriseUserName: incoming.enterpriseUserName ?? existing.enterpriseUserName,
+        nickname: incoming.nickname ?? existing.nickname,
+        avatarUrl: incoming.avatarUrl ?? existing.avatarUrl,
+        uin: incoming.uin ?? existing.uin,
+        rawAccounts: incoming.rawAccounts ?? existing.rawAccounts,
+      };
+      if (options?.preferExistingToken && !this.isCredentialNewer(incoming, existing)) {
+        merged.accessToken = existing.accessToken;
+        merged.refreshToken = existing.refreshToken || incoming.refreshToken;
+        merged.expiresAtMs = existing.expiresAtMs;
+        merged.refreshExpiresAtMs = existing.refreshExpiresAtMs ?? incoming.refreshExpiresAtMs;
+        merged.lastRefreshAtMs = existing.lastRefreshAtMs;
+        merged.domain = existing.domain;
+      }
+    }
 
     const isNew = !existing;
     this.credentials.set(merged.id, merged);
@@ -360,44 +394,82 @@ export class AccountPoolManager implements vscode.Disposable {
     return isNew;
   }
 
-  private async ensureFreshCredential(id: string): Promise<PoolAccountCredential | undefined> {
+  private async ensureFreshCredential(
+    id: string,
+    force = false
+  ): Promise<PoolAccountCredential | undefined> {
     const cred = this.credentials.get(id);
     if (!cred) return undefined;
-
-    const nowMs = Date.now();
-    const needsRefresh =
-      cred.refreshToken !== '' &&
-      cred.expiresAtMs > 0 &&
-      cred.expiresAtMs - nowMs <= REFRESH_MARGIN_MS;
-
-    if (!needsRefresh) return cred;
 
     const inflight = this.refreshInFlight.get(id);
     if (inflight) return inflight;
 
-    const task = (async (): Promise<PoolAccountCredential> => {
+    const nowMs = Date.now();
+    const needsRefresh =
+      cred.refreshToken !== '' &&
+      (force || (cred.expiresAtMs > 0 && cred.expiresAtMs - nowMs <= REFRESH_MARGIN_MS));
+
+    if (!needsRefresh) {
+      if (force) {
+        this.writeLog(
+          'info',
+          '启动续期',
+          cred.refreshToken ? '跳过：无需刷新' : '跳过：未保存 refreshToken',
+          preferredAccountName(cred)
+        );
+      }
+      return cred;
+    }
+
+    const task = (async (): Promise<PoolAccountCredential | undefined> => {
       try {
-        const outcome = await this.upstream.refreshToken(cred);
+        const base = this.credentials.get(id);
+        if (!base) return undefined;
+
+        const outcome = await this.upstream.refreshToken(base);
+        const jwtExpMs = decodeJwtClaims(outcome.accessToken).expMs;
+        const refreshedExpiryMs = outcome.expiresInSec
+          ? Date.now() + outcome.expiresInSec * 1000
+          : jwtExpMs ?? base.expiresAtMs;
+
+        const current = this.credentials.get(id);
+        if (
+          !current ||
+          current.accessToken !== base.accessToken ||
+          current.refreshToken !== base.refreshToken
+        ) {
+          return current;
+        }
+
         const updated: PoolAccountCredential = {
-          ...cred,
+          ...current,
           accessToken: outcome.accessToken,
-          refreshToken: outcome.refreshToken ?? cred.refreshToken,
-          expiresAtMs: outcome.expiresInSec
-            ? Date.now() + outcome.expiresInSec * 1000
-            : cred.expiresAtMs,
-          domain: outcome.domain ?? cred.domain,
+          refreshToken: outcome.refreshToken ?? current.refreshToken,
+          expiresAtMs: refreshedExpiryMs,
+          domain: outcome.domain ?? current.domain,
           lastRefreshAtMs: Date.now(),
         };
         this.credentials.set(id, updated);
         await this.saveVault();
+        if (force) {
+          const fmt = (ms: number) => (ms ? new Date(ms).toLocaleString() : '未知');
+          const source = outcome.expiresInSec ? 'expiresIn' : jwtExpMs ? 'JWT exp' : '沿用原值';
+          this.writeLog(
+            'info',
+            '启动续期',
+            `${fmt(base.expiresAtMs)} → ${fmt(refreshedExpiryMs)}（${source}）`,
+            preferredAccountName(base)
+          );
+        }
         return updated;
       } catch (err) {
         if (isUpstreamAuthError(err)) {
-          this.markAuthRejected(id, err.message);
+          if (this.credentials.has(id)) this.markAuthRejected(id, err.message);
           throw err;
         }
-        if (cred.expiresAtMs > Date.now()) {
-          return cred;
+        const base = this.credentials.get(id);
+        if (base && base.expiresAtMs > Date.now()) {
+          return base;
         }
         throw err;
       } finally {
@@ -433,7 +505,7 @@ export class AccountPoolManager implements vscode.Disposable {
     let added = 0;
     for (const c of [...ideCreds, ...desktop.credentials]) {
       if (dismissed.has(c.id)) continue;
-      if (this.upsertCredential(c, true)) {
+      if (this.upsertCredential(c, true, { preferExistingToken: true })) {
         added++;
       }
     }
@@ -676,17 +748,17 @@ export class AccountPoolManager implements vscode.Disposable {
 
     try {
       const res = await switchIdeToAccount(cred, (m) => this.logChannel.appendLine(m));
+      if (!res.ok) {
+        this.writeLog('warn', '切换账号', res.error ?? '切换失败', name);
+        void vscode.window.showWarningMessage(`切换「${name}」失败，账号池状态未变更：${res.error ?? '未知原因'}`);
+        return false;
+      }
+
       this.state.activeAccountId = cred.id;
       await this.saveState();
-
-      if (res.ok) {
-        this.writeLog('success', '切换账号', `已无感切换 VS Code CodeBuddy 至「${name}」`, name);
-        void vscode.window.showInformationMessage(`已切换 CodeBuddy 账号至：${name}`);
-      } else {
-        this.writeLog('warn', '切换账号', res.error ?? '部分生效', name);
-        void vscode.window.showWarningMessage(`账号池已选中「${name}」：${res.error}`);
-      }
-      return res.ok;
+      this.writeLog('success', '切换账号', `已无感切换 VS Code CodeBuddy 至「${name}」`, name);
+      void vscode.window.showInformationMessage(`已切换 CodeBuddy 账号至：${name}`);
+      return true;
     } finally {
       this.busyAction = undefined;
       this._onDidChange.fire();
@@ -722,11 +794,11 @@ export class AccountPoolManager implements vscode.Disposable {
   /** Refresh credits, check-in, Buddy adoption/opening, and travel for one account. */
   async refreshSingleAccount(
     id: string,
-    options?: { runAutoTasks?: boolean }
+    options?: { runAutoTasks?: boolean; forceRefreshToken?: boolean }
   ): Promise<void> {
     let cred: PoolAccountCredential | undefined;
     try {
-      cred = await this.ensureFreshCredential(id);
+      cred = await this.ensureFreshCredential(id, options?.forceRefreshToken ?? false);
     } catch (err: unknown) {
       const raw = this.credentials.get(id);
       const msg = err instanceof Error ? err.message : String(err);
@@ -859,6 +931,7 @@ export class AccountPoolManager implements vscode.Disposable {
   async refreshAllAccounts(options?: {
     runAutoTasks?: boolean;
     silentNotifications?: boolean;
+    forceRefreshTokens?: boolean;
   }): Promise<void> {
     const ids = [...this.credentials.keys()];
     if (ids.length === 0) return;
@@ -872,6 +945,7 @@ export class AccountPoolManager implements vscode.Disposable {
         if (i > 0) await sleep(BATCH_GAP_MS);
         await this.refreshSingleAccount(ids[i]!, {
           runAutoTasks: options?.runAutoTasks ?? true,
+          forceRefreshToken: options?.forceRefreshTokens ?? false,
         });
       }
       this.lastRefreshAtMs = Date.now();

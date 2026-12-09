@@ -2,7 +2,7 @@
   "name": "codebuddy-pool",
   "displayName": "CodeBuddy Account Pool",
   "description": "CodeBuddy / WorkBuddy 账号池：积分监控、临期提醒、无感切换、自动签到、Buddy 自动领养与旅行托管。",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "publisher": "codebuddy-pool",
   "license": "MIT",
   "icon": "resources/icon.png",
@@ -116,6 +116,11 @@
           "type": "boolean",
           "default": false,
           "description": "每日自动检查并兑换成长中心已解锁的连签里程碑奖励（7天/14天/28天）"
+        },
+        "codebuddyPool.renewOnStartup": {
+          "type": "boolean",
+          "default": false,
+          "description": "扩展启动时用 refreshToken 换取新 accessToken 以延长账号有效期（需要账号已保存 refreshToken）"
         },
         "codebuddyPool.refreshIntervalMinutes": {
           "type": "number",

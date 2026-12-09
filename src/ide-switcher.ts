@@ -149,6 +149,17 @@ export async function switchIdeToAccount(
     log?.(
       `[switch] Hot-switched CodeBuddy to uid=${cred.uid} (verified=${verified?.uid ?? 'n/a'})`
     );
+    const expectedUids = new Set(
+      [cred.uid, cred.uin, ...(cred.rawAccounts ?? []).map((a) => a.uid)].filter(
+        (value): value is string => Boolean(value)
+      )
+    );
+    if (verified?.uid && !expectedUids.has(verified.uid)) {
+      return {
+        ok: false,
+        error: `切换未生效：CodeBuddy 当前账号仍为 ${verified.uid}，期望 ${cred.uid}`,
+      };
+    }
     return { ok: true };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);

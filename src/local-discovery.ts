@@ -464,7 +464,7 @@ export async function scanIdeSessions(
 
     // Decrypt all matched rows so chunked _refresh_token / _accounts can be reassembled
     const plainByInnerKey = new Map<string, string>();
-    const mainPayloads: string[] = [];
+    const mainEntries: Array<{ key: string; payload: string }> = [];
     for (const row of rows) {
       const buf = decodeStoredBuffer(row.value);
       if (!buf) continue;
@@ -481,32 +481,40 @@ export async function scanIdeSessions(
       }
       plainByInnerKey.set(innerKey, plain);
       if (innerKey.endsWith(SECRET_KEY_SUFFIX)) {
-        mainPayloads.push(plain);
+        mainEntries.push({ key: innerKey, payload: plain });
       }
     }
 
-    // Walk newest first
-    for (const plain of mainPayloads.reverse()) {
+    // Walk newest first. Chunked secrets are keyed by the same prefix as their main payload;
+    // never attach a chunk from a different account.
+    for (const { key: mainKey, payload: plain } of mainEntries.reverse()) {
       try {
         const parsed = JSON.parse(plain) as Record<string, unknown>;
-        // Reassemble chunked refreshToken / accounts if needed
-        for (const [k, v] of plainByInnerKey.entries()) {
-          if (k.endsWith(`${SECRET_KEY_SUFFIX}_refresh_token`) && v.trim()) {
-            if (typeof parsed.auth === 'object' && parsed.auth !== null) {
-              const a = parsed.auth as Record<string, unknown>;
-              if (!a.refreshToken) a.refreshToken = v.trim();
-            }
-            if (!parsed.refreshToken) parsed.refreshToken = v.trim();
+        const refreshToken =
+          plainByInnerKey.get(`${mainKey}_refresh_token`)?.trim() ||
+          (mainEntries.length === 1
+            ? ([...plainByInnerKey.entries()].find(([k, v]) => k.endsWith('_refresh_token') && v.trim())?.[1] ?? '').trim()
+            : '');
+        if (refreshToken) {
+          if (typeof parsed.auth === 'object' && parsed.auth !== null) {
+            const a = parsed.auth as Record<string, unknown>;
+            if (!a.refreshToken) a.refreshToken = refreshToken;
           }
-          if (k.endsWith(`${SECRET_KEY_SUFFIX}_accounts`) && v.trim()) {
-            try {
-              const accs = JSON.parse(v);
-              if (Array.isArray(accs) && (!Array.isArray(parsed.accounts) || parsed.accounts.length === 0)) {
-                parsed.accounts = accs;
-              }
-            } catch {
-              // ignore
+          if (!parsed.refreshToken) parsed.refreshToken = refreshToken;
+        }
+        const accountsRaw =
+          plainByInnerKey.get(`${mainKey}_accounts`)?.trim() ||
+          (mainEntries.length === 1
+            ? ([...plainByInnerKey.entries()].find(([k, v]) => k.endsWith('_accounts') && v.trim())?.[1] ?? '').trim()
+            : '');
+        if (accountsRaw) {
+          try {
+            const accs = JSON.parse(accountsRaw);
+            if (Array.isArray(accs) && (!Array.isArray(parsed.accounts) || parsed.accounts.length === 0)) {
+              parsed.accounts = accs;
             }
+          } catch {
+            // ignore
           }
         }
         const cred = parseSessionObject(parsed, 'ide');
