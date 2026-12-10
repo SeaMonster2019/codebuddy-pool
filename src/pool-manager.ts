@@ -132,6 +132,7 @@ export class AccountPoolManager implements vscode.Disposable {
     const cfg = vscode.workspace.getConfiguration('codebuddyPool');
     return {
       autoCheckin: cfg.get<boolean>('autoCheckin', true),
+      autoActiveCheckin: cfg.get<boolean>('autoActiveCheckin', false),
       autoTravel: cfg.get<boolean>('autoTravel', true),
       autoClaimBuddy: cfg.get<boolean>('autoClaimBuddy', true),
       autoRedeemGrowth: cfg.get<boolean>('autoRedeemGrowth', false),
@@ -157,6 +158,9 @@ export class AccountPoolManager implements vscode.Disposable {
     }
     if (key === 'autoCheckin' && value === true) {
       void this.runAutoCheckinIfDue();
+    }
+    if (key === 'autoActiveCheckin' && value === true) {
+      void this.refreshAllAccounts({ runAutoTasks: true, silentNotifications: true });
     }
     if ((key === 'autoTravel' || key === 'autoClaimBuddy') && value === true) {
       void this.runAutoTravelForPool();
@@ -197,6 +201,10 @@ export class AccountPoolManager implements vscode.Disposable {
           : [],
         autoCheckinFailures: savedState.autoCheckinFailures ?? 0,
         autoCheckinLastAttemptMs: savedState.autoCheckinLastAttemptMs,
+        autoActiveCheckinDay: savedState.autoActiveCheckinDay,
+        autoActiveCheckinDoneIds: Array.isArray(savedState.autoActiveCheckinDoneIds)
+          ? savedState.autoActiveCheckinDoneIds
+          : [],
       };
     }
 
@@ -863,6 +871,46 @@ export class AccountPoolManager implements vscode.Disposable {
         checkin = await this.upstream.fetchCheckinStatus(cred);
       }
 
+      if (options?.runAutoTasks && settings.autoActiveCheckin && inPool) {
+        const today = localDayKey();
+        if (this.state.autoActiveCheckinDay !== today) {
+          this.state.autoActiveCheckinDay = today;
+          this.state.autoActiveCheckinDoneIds = [];
+        }
+        const done = this.state.autoActiveCheckinDoneIds ?? [];
+        if (!done.includes(id)) {
+          try {
+            const activeMap = await this.upstream.fetchMonthlyActiveMap(cred);
+            if (activeMap?.todayActive) {
+              this.writeLog(
+                'info',
+                '自动活跃签到',
+                `活跃地图显示今日已活跃（${activeMap.source}），跳过对话`,
+                name
+              );
+            } else {
+              const result = await this.upstream.sendActiveCheckinMessage(cred);
+              if (result.ok) {
+                this.writeLog('success', '自动活跃签到', `已用 ${result.model} 发送最简对话`, name);
+              } else {
+                this.writeLog('warn', '自动活跃签到', result.message ?? '发送失败', name);
+              }
+            }
+            done.push(id);
+            this.state.autoActiveCheckinDoneIds = done;
+            await this.saveState();
+          } catch (err) {
+            if (isUpstreamAuthError(err)) this.markAuthRejected(id, err.message);
+            this.writeLog(
+              'warn',
+              '自动活跃签到',
+              err instanceof Error ? err.message : String(err),
+              name
+            );
+          }
+        }
+      }
+
       // 2. Buddy Travel + Auto Claim/Open/Activate Buddy ( skip enterprise accounts )
       let travel = prev.travel;
       if (!cred.enterpriseId) {
@@ -1071,6 +1119,61 @@ export class AccountPoolManager implements vscode.Disposable {
     }
   }
 
+  async activeCheckinPooledAccounts(): Promise<void> {
+    const targets = this.state.pooledAccountIds.filter((id) => this.credentials.has(id));
+    if (targets.length === 0) {
+      void vscode.window.showWarningMessage('请先勾选至少一个入池账号再执行批量活跃签到');
+      return;
+    }
+    this.busyAction = `正在批量活跃签到 (${targets.length} 个账号)…`;
+    this._onDidChange.fire();
+
+    let succeeded = 0;
+    let failed = 0;
+    let skipped = 0;
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        if (i > 0) await sleep(BATCH_GAP_MS);
+        const id = targets[i]!;
+        const cred = await this.ensureFreshCredential(id).catch(() => undefined);
+        if (!cred) {
+          failed++;
+          this.writeLog('warn', '批量活跃签到', '凭据不可用', id);
+          continue;
+        }
+        const name = preferredAccountName(cred);
+        try {
+          const activeMap = await this.upstream.fetchMonthlyActiveMap(cred);
+          if (activeMap?.todayActive) {
+            skipped++;
+            this.writeLog('info', '批量活跃签到', `活跃地图显示今日已活跃（${activeMap.source}），跳过对话`, name);
+            continue;
+          }
+          const result = await this.upstream.sendActiveCheckinMessage(cred);
+          if (result.ok) {
+            succeeded++;
+            this.writeLog('success', '批量活跃签到', `已用 ${result.model} 发送最简对话`, name);
+          } else {
+            failed++;
+            this.writeLog('warn', '批量活跃签到', result.message ?? '发送失败', name);
+          }
+        } catch (err) {
+          failed++;
+          if (isUpstreamAuthError(err)) {
+            this.markAuthRejected(id, err.message);
+          }
+          this.writeLog('error', '批量活跃签到', err instanceof Error ? err.message : String(err), name);
+        }
+      }
+      void vscode.window.showInformationMessage(
+        `批量活跃签到完成：成功 ${succeeded} 个，失败 ${failed} 个，今日已活跃跳过 ${skipped} 个`
+      );
+    } finally {
+      this.busyAction = undefined;
+      this._onDidChange.fire();
+    }
+  }
+
   /** Explicitly claim/adopt/open/activate Buddy for one account (and auto-depart if autoTravel is enabled). */
   async claimBuddyForAccount(
     id: string,
@@ -1170,31 +1273,6 @@ export class AccountPoolManager implements vscode.Disposable {
         void vscode.window.showErrorMessage(`${name} 领取 Buddy 失败：${msg}`);
       }
       return false;
-    } finally {
-      this.busyAction = undefined;
-      this._onDidChange.fire();
-    }
-  }
-
-  async claimBuddyPooledAccounts(): Promise<void> {
-    const targets = this.state.pooledAccountIds.filter((id) => this.credentials.has(id));
-    if (targets.length === 0) {
-      void vscode.window.showWarningMessage('请先勾选至少一个入池账号');
-      return;
-    }
-    this.busyAction = `正在为 ${targets.length} 个账号领养/激活 Buddy…`;
-    this._onDidChange.fire();
-
-    let okCount = 0;
-    try {
-      for (let i = 0; i < targets.length; i++) {
-        if (i > 0) await sleep(BATCH_GAP_MS);
-        const ok = await this.claimBuddyForAccount(targets[i]!, { interactive: false });
-        if (ok) okCount++;
-      }
-      void vscode.window.showInformationMessage(
-        `批量领养/激活 Buddy 完成：${okCount} / ${targets.length} 个账号已就绪`
-      );
     } finally {
       this.busyAction = undefined;
       this._onDidChange.fire();

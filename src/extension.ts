@@ -236,9 +236,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand('codebuddyPool.travelAll', () =>
       manager.travelPooledAccounts()
     ),
-    vscode.commands.registerCommand('codebuddyPool.claimBuddyAll', () =>
-      manager.claimBuddyPooledAccounts()
-    ),
     vscode.commands.registerCommand('codebuddyPool.syncLocal', () =>
       manager.syncLocalAccounts({ silent: false, clearDismissed: true })
     ),

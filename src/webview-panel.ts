@@ -105,6 +105,9 @@ export class PoolWebviewPanel implements vscode.Disposable {
         case 'checkinAll':
           await this.manager.checkinPooledAccounts();
           break;
+        case 'activeCheckinAll':
+          await this.manager.activeCheckinPooledAccounts();
+          break;
         case 'checkinOne':
           if (msg.accountId) await this.manager.checkinAccount(msg.accountId);
           break;
@@ -115,9 +118,6 @@ export class PoolWebviewPanel implements vscode.Disposable {
           if (msg.accountId) {
             await this.manager.travelAccount(msg.accountId, { interactive: true });
           }
-          break;
-        case 'claimBuddyAll':
-          await this.manager.claimBuddyPooledAccounts();
           break;
         case 'claimBuddyOne':
           if (msg.accountId) {
@@ -461,8 +461,6 @@ export class PoolWebviewPanel implements vscode.Disposable {
     .badge-active { background: rgba(46, 160, 67, 0.18); color: var(--ok); border-color: rgba(46, 160, 67, 0.35); }
     .badge-err { background: rgba(248, 81, 73, 0.16); color: var(--err); }
     .badge-warn { background: rgba(210, 153, 34, 0.16); color: var(--warn); }
-    .badge-renew { background: rgba(55, 148, 255, 0.12); color: var(--accent); }
-    .badge-no-renew { background: transparent; color: var(--muted); border-color: var(--border); }
 
     .acc-metrics {
       display: grid;
@@ -650,8 +648,7 @@ export class PoolWebviewPanel implements vscode.Disposable {
       const c = acc.checkin;
       if (!c) return '<span style="color:var(--muted)">未读取</span>';
       if (c.state === 'claimed') {
-        const streak = c.streakDays ? ' · ' + c.streakDays + '天' : '';
-        return '<span style="color:var(--ok)">✓ 已签到' + streak + '</span>';
+        return '<span style="color:var(--ok)">✓ 已签到</span>';
       }
       if (c.state === 'unclaimed') {
         return '<span style="color:var(--warn)">○ 待签到</span>';
@@ -694,8 +691,8 @@ export class PoolWebviewPanel implements vscode.Disposable {
       html += '<div class="btn-group">';
       html += '<button class="btn-primary" data-act="switchBest" ' + (busy || accounts.length === 0 ? 'disabled' : '') + ' title="按临期积分优先 → 余额高优先，一键切换到最优账号">⚡ 切到最优账号</button>';
       html += '<button class="btn-secondary" data-act="refreshAll" ' + (busy ? 'disabled' : '') + '>🔄 刷新全部</button>';
-      html += '<button class="btn-secondary" data-act="checkinAll" ' + (busy || pooled.length === 0 ? 'disabled' : '') + '>📅 批量签到</button>';
-      html += '<button class="btn-secondary" data-act="claimBuddyAll" ' + (busy || pooled.length === 0 ? 'disabled' : '') + ' title="自动签署成长协议、接取/领取成长任务、领养首只 Buddy、能量开盲盒并激活 Buddy">🐱 批量领Buddy</button>';
+      html += '<button class="btn-secondary" data-act="checkinAll" ' + (busy || pooled.length === 0 ? 'disabled' : '') + '>📅 批量积分签到</button>';
+      html += '<button class="btn-secondary" data-act="activeCheckinAll" ' + (busy || pooled.length === 0 ? 'disabled' : '') + ' title="为每个入池账号用最低倍率模型发送一条最简对话">💬 批量活跃签到</button>';
       html += '<button class="btn-secondary" data-act="travelAll" ' + (busy || pooled.length === 0 ? 'disabled' : '') + ' title="自动领养激活 Buddy + 领取已完成旅行奖励 + 派出新旅行">🐾 批量旅行</button>';
       html += '</div></div>';
 
@@ -796,9 +793,6 @@ export class PoolWebviewPanel implements vscode.Disposable {
           html += '<div class="acc-identity-row">';
           html += '<span class="acc-name" title="' + esc(acc.name) + '">' + esc(acc.name) + '</span>';
           html += '<span class="badge ' + (acc.region === 'cn' ? 'badge-cn' : 'badge-global') + '">' + (acc.region === 'cn' ? 'CN' : 'Global') + '</span>';
-          html += '<span class="badge ' + (acc.hasRefreshToken ? 'badge-renew' : 'badge-no-renew') + '" title="' +
-            (acc.hasRefreshToken ? '已保存 refreshToken，扩展启动时会尝试续期' : '未保存 refreshToken，无法自动续期；请重新登录') +
-            '">' + (acc.hasRefreshToken ? '🔄 可续期' : '无刷新令牌') + '</span>';
           if (acc.enterprise) html += '<span class="badge badge-ent">企业</span>';
           if (acc.isActive) html += '<span class="badge badge-active">● 当前使用</span>';
           if (acc.authRejected) html += '<span class="badge badge-err">凭据已失效</span>';
@@ -815,7 +809,7 @@ export class PoolWebviewPanel implements vscode.Disposable {
           html += '<div class="metric"><span class="metric-label">剩余积分（点击看明细）</span>';
           html += '<span class="credits-num" data-act="toggleExpand" data-id="' + esc(acc.id) + '">' + fmtNum(acc.credits?.total) + '</span></div>';
 
-          html += '<div class="metric"><span class="metric-label">今日签到</span>';
+          html += '<div class="metric"><span class="metric-label">今日积分签到</span>';
           html += '<span class="metric-val">' + checkinTextOf(acc) + '</span></div>';
 
           html += '<div class="metric"><span class="metric-label">喵喵旅行</span>';
@@ -874,8 +868,11 @@ export class PoolWebviewPanel implements vscode.Disposable {
       html += '<div class="panel-box">';
       html += '<h2 class="panel-title">设置</h2>';
 
-      html += '<div class="setting-row"><div><div><strong>每天自动签到</strong></div><div class="setting-desc">后台为池内国内个人号自动签到（先读状态，已签不重复写）</div></div>';
+      html += '<div class="setting-row"><div><div><strong>每天自动积分签到</strong></div><div class="setting-desc">后台为池内国内个人号自动签到（先读状态，已签不重复写）</div></div>';
       html += '<input type="checkbox" data-setting="autoCheckin" ' + (state.settings.autoCheckin ? 'checked' : '') + ' /></div>';
+
+      html += '<div class="setting-row"><div><div><strong>每日自动活跃签到</strong></div><div class="setting-desc">先拉取每月活跃地图，今日未活跃时用最低倍率模型自动发送一条最简对话</div></div>';
+      html += '<input type="checkbox" data-setting="autoActiveCheckin" ' + (state.settings.autoActiveCheckin ? 'checked' : '') + ' /></div>';
 
       html += '<div class="setting-row"><div><div><strong>自动领养 / 开盒与激活 Buddy</strong></div><div class="setting-desc">自动签署成长协议、接取/领取已完成任务、领养首只 Buddy、能量开盲盒并激活（解决 no active buddy）</div></div>';
       html += '<input type="checkbox" data-setting="autoClaimBuddy" ' + (state.settings.autoClaimBuddy ? 'checked' : '') + ' /></div>';
@@ -964,11 +961,11 @@ export class PoolWebviewPanel implements vscode.Disposable {
         case 'checkinAll':
           vscode.postMessage({ type: 'checkinAll' });
           break;
+        case 'activeCheckinAll':
+          vscode.postMessage({ type: 'activeCheckinAll' });
+          break;
         case 'checkinOne':
           vscode.postMessage({ type: 'checkinOne', accountId: id });
-          break;
-        case 'claimBuddyAll':
-          vscode.postMessage({ type: 'claimBuddyAll' });
           break;
         case 'claimBuddyOne':
           vscode.postMessage({ type: 'claimBuddyOne', accountId: id });

@@ -172,10 +172,19 @@ export interface PoolPersistedState {
   autoCheckinDoneIds?: string[];
   autoCheckinFailures?: number;
   autoCheckinLastAttemptMs?: number;
+  autoActiveCheckinDay?: string;
+  autoActiveCheckinDoneIds?: string[];
+}
+
+export interface MonthlyActiveMapInfo {
+  activeDates: string[];
+  todayActive: boolean;
+  source?: string;
 }
 
 export interface PoolSettingsView {
   autoCheckin: boolean;
+  autoActiveCheckin: boolean;
   autoTravel: boolean;
   autoClaimBuddy: boolean;
   autoRedeemGrowth: boolean;

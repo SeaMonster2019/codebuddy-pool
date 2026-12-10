@@ -10,6 +10,7 @@ import type {
   CheckinInfo,
   CreditPackage,
   GrowthStreakInfo,
+  MonthlyActiveMapInfo,
   PoolAccountCredential,
   TravelInfo,
 } from './types.js';
@@ -23,6 +24,105 @@ const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const JSON_TIMEOUT_MS = 25000;
 const SAFE_CODE_RE = /^[A-Za-z0-9_.-]{1,64}$/;
+
+export interface ActiveCheckinModel {
+  id: string;
+  label: string;
+  multiplier: number;
+}
+
+export interface ActiveCheckinResult {
+  ok: boolean;
+  model?: string;
+  message?: string;
+}
+
+interface RawModelInput {
+  id: string;
+  label: string;
+  multiplier?: number;
+}
+
+function firstStringOf(obj: Record<string, unknown>, keys: string[]): string | undefined {
+  for (const key of keys) {
+    const value = obj[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return undefined;
+}
+
+function numericCostOf(obj: Record<string, unknown>, fallback: number): number {
+  for (const key of ['multiplier', 'creditMultiplier', 'price', 'cost', 'creditCost', 'rate']) {
+    const value = obj[key];
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+    if (typeof value === 'string') {
+      const parsed = Number.parseFloat(value);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+  }
+  return fallback;
+}
+
+function isLightweightModel(id: string): boolean {
+  return !/(reason|thinking|r1|ultra|max|opus|o3|large|deep)/i.test(id);
+}
+
+function collectRawModels(node: unknown, out: RawModelInput[], depth = 0): void {
+  if (!node || depth > 5) return;
+  if (Array.isArray(node)) {
+    for (const item of node) collectRawModels(item, out, depth + 1);
+    return;
+  }
+  if (typeof node !== 'object') return;
+  const obj = node as Record<string, unknown>;
+  const id = firstStringOf(obj, ['id', 'model', 'modelId', 'name', 'key']);
+  if (id && /^[a-z0-9][a-z0-9._\/-]{1,80}$/i.test(id)) {
+    out.push({
+      id,
+      label: firstStringOf(obj, ['label', 'displayName', 'name']) ?? id,
+      multiplier: numericCostOf(obj, Number.POSITIVE_INFINITY),
+    });
+  }
+  for (const [key, value] of Object.entries(obj)) {
+    if (/model/i.test(key) || key === 'data') collectRawModels(value, out, depth + 1);
+  }
+}
+
+function collectActiveDates(value: unknown, out: Set<string>, depth = 0): void {
+  if (!value || depth > 6) return;
+  if (Array.isArray(value)) {
+    for (const item of value) collectActiveDates(item, out, depth + 1);
+    return;
+  }
+  if (typeof value === 'string') {
+    const match = value.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+    if (match) {
+      out.add(`${match[1]}-${match[2]!.padStart(2, '0')}-${match[3]!.padStart(2, '0')}`);
+    } else if (/^\d{1,2}$/.test(value.trim())) {
+      out.add(String(Number(value.trim())));
+    }
+    return;
+  }
+  if (typeof value !== 'object') return;
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    const dateMatch = key.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+    if (dateMatch && (item === true || (typeof item === 'number' && item > 0))) {
+      out.add(`${dateMatch[1]}-${dateMatch[2]!.padStart(2, '0')}-${dateMatch[3]!.padStart(2, '0')}`);
+    }
+    if (/date|day|active|checkin|calendar|map|record/i.test(key)) {
+      collectActiveDates(item, out, depth + 1);
+    }
+  }
+}
+
+const FALLBACK_ACTIVE_CHECKIN_MODELS: ActiveCheckinModel[] = [
+  { id: 'copilot/gpt-5-mini', label: 'GPT-5 mini', multiplier: 0.1 },
+  { id: 'copilot/gpt-5.4-mini', label: 'GPT-5.4 mini', multiplier: 0.2 },
+  { id: 'copilot/oswe-vscode-prime', label: 'Raptor mini', multiplier: 0.3 },
+  { id: 'copilot/claude-haiku-4.5', label: 'Claude Haiku 4.5', multiplier: 0.4 },
+  { id: 'gpt-5-mini', label: 'GPT-5 mini', multiplier: 0.5 },
+  { id: 'gpt-5.4-mini', label: 'GPT-5.4 mini', multiplier: 0.6 },
+];
 
 export class UpstreamAuthError extends Error {
   readonly code = 'UPSTREAM_AUTH_REJECTED';
@@ -1275,5 +1375,152 @@ export class CodeBuddyUpstreamClient {
           ? data.credit
           : 0;
     return { credit };
+  }
+
+  private async fetchActiveCheckinModels(cred: PoolAccountCredential): Promise<ActiveCheckinModel[]> {
+    const bases = [...new Set([chatBaseOf(cred), billingBaseOf(cred)])];
+    const raw: RawModelInput[] = [];
+
+    for (const base of bases) {
+      for (const configPath of ['/v3/config', '/v2/config']) {
+        try {
+          const resp = await this.doFetch(`${base}${configPath}`, {
+            method: 'GET',
+            headers: buildBillingHeaders(cred, base),
+            signal: AbortSignal.timeout(JSON_TIMEOUT_MS),
+          });
+          if (!resp.ok) continue;
+          const json = (await resp.json().catch(() => undefined)) as Record<string, unknown> | undefined;
+          if (!json) continue;
+          const before = raw.length;
+          collectRawModels(json, raw);
+          if (raw.length > before) break;
+        } catch {
+          // Try the next config endpoint.
+        }
+      }
+      if (raw.length > 0) break;
+    }
+
+    const seen = new Set<string>();
+    const models: ActiveCheckinModel[] = [];
+    for (const item of raw) {
+      if (!isLightweightModel(item.id) || seen.has(item.id)) continue;
+      seen.add(item.id);
+      models.push({
+        id: item.id,
+        label: item.label,
+        multiplier: Number.isFinite(item.multiplier) ? item.multiplier! : Number.POSITIVE_INFINITY,
+      });
+    }
+    models.sort((a, b) => a.multiplier - b.multiplier || a.id.localeCompare(b.id));
+    return models.length > 0 ? models.slice(0, 8) : FALLBACK_ACTIVE_CHECKIN_MODELS;
+  }
+
+  /** Read the monthly active calendar and decide whether today is already active. */
+  async fetchMonthlyActiveMap(cred: PoolAccountCredential): Promise<MonthlyActiveMapInfo | undefined> {
+    const paths = [
+      'calendar',
+      'active-calendar',
+      'active-map',
+      'activity-map',
+      'monthly-calendar',
+      'checkin-calendar',
+      'days',
+    ];
+    const today = localDayKey();
+    const dayOfMonth = String(new Date().getDate());
+
+    for (const path of paths) {
+      let res;
+      try {
+        res = await this.callGrowthApi(cred, path, 'GET', undefined, true);
+      } catch (err) {
+        if (isUpstreamAuthError(err)) throw err;
+        continue;
+      }
+      if (res.code !== 0 || !res.data) continue;
+      const dates = new Set<string>();
+      collectActiveDates(res.data, dates);
+      if (dates.size === 0) continue;
+      return {
+        activeDates: [...dates].sort(),
+        todayActive: dates.has(today) || dates.has(dayOfMonth),
+        source: path,
+      };
+    }
+
+    try {
+      const res = await this.callGrowthApi(cred, 'streak', 'GET', undefined, true);
+      if (res.code === 0 && res.data) {
+        const dates = new Set<string>();
+        collectActiveDates(res.data, dates);
+        if (dates.size > 0) {
+          return {
+            activeDates: [...dates].sort(),
+            todayActive: dates.has(today) || dates.has(dayOfMonth),
+            source: 'streak',
+          };
+        }
+      }
+    } catch (err) {
+      if (isUpstreamAuthError(err)) throw err;
+    }
+    return undefined;
+  }
+
+  /**
+   * Send one minimal chat message using the cheapest available model.
+   * Models are tried in ascending multiplier order until one succeeds.
+   */
+  async sendActiveCheckinMessage(cred: PoolAccountCredential): Promise<ActiveCheckinResult> {
+    const models = await this.fetchActiveCheckinModels(cred);
+    const base = chatBaseOf(cred);
+    const url = `${base}/v2/chat/completions`;
+    const failures: string[] = [];
+
+    for (const model of models) {
+      const ids = model.id.includes('/') ? [model.id] : [`copilot/${model.id}`, model.id];
+      for (const id of ids) {
+        try {
+          const resp = await this.doFetch(url, {
+            method: 'POST',
+            headers: {
+              ...buildBillingHeaders(cred, base),
+              'X-Conversation-Request-ID': randomUUID(),
+            },
+            body: JSON.stringify({
+              model: id,
+              messages: [{ role: 'user', content: 'a' }],
+              stream: false,
+              temperature: 0,
+              max_tokens: 1,
+            }),
+            signal: AbortSignal.timeout(JSON_TIMEOUT_MS),
+          });
+          const text = await resp.text();
+          let json: Record<string, unknown> | undefined;
+          try {
+            json = JSON.parse(text) as Record<string, unknown>;
+          } catch {
+            json = undefined;
+          }
+          this.checkAuthRejection(resp.status, json);
+          const code = typeof json?.code === 'number' ? json.code : undefined;
+          if (resp.ok && (code === undefined || code === 0)) {
+            return { ok: true, model: id };
+          }
+          failures.push(`${id}: HTTP ${resp.status} ${text.slice(0, 160)}`);
+        } catch (err) {
+          if (isUpstreamAuthError(err)) throw err;
+          failures.push(`${id}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }
+
+    return {
+      ok: false,
+      message: failures.slice(0, 3).join(' | ') || '没有可用的廉价模型',
+    };
   }
 }

@@ -74,11 +74,6 @@
         "category": "CodeBuddy Pool"
       },
       {
-        "command": "codebuddyPool.claimBuddyAll",
-        "title": "一键为所有池内账号自动领养/开盒/激活 Buddy",
-        "category": "CodeBuddy Pool"
-      },
-      {
         "command": "codebuddyPool.syncLocal",
         "title": "从本机 VS Code / 桌面端同步已登录账号",
         "category": "CodeBuddy Pool"
@@ -101,6 +96,11 @@
           "type": "boolean",
           "default": true,
           "description": "每日自动为勾选入池的国内个人账号执行签到（先查状态，已签不重复请求）"
+        },
+        "codebuddyPool.autoActiveCheckin": {
+          "type": "boolean",
+          "default": false,
+          "description": "每日检查活跃地图，未活跃的入池账号自动用最低倍率模型发送一条最简对话"
         },
         "codebuddyPool.autoTravel": {
           "type": "boolean",
