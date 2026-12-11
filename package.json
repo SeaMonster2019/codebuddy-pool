@@ -2,7 +2,7 @@
   "name": "codebuddy-pool",
   "displayName": "CodeBuddy Account Pool",
   "description": "CodeBuddy / WorkBuddy 账号池：积分监控、临期提醒、无感切换、自动签到、Buddy 自动领养与旅行托管。",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "publisher": "codebuddy-pool",
   "license": "MIT",
   "icon": "resources/icon.png",
