@@ -64,7 +64,11 @@ function numericCostOf(obj: Record<string, unknown>, fallback: number): number {
 }
 
 function isLightweightModel(id: string): boolean {
-  return !/(reason|thinking|r1|ultra|max|opus|o3|large|deep)/i.test(id);
+  return !/(reason|thinking|r1|ultra|max|opus|o3|large)/i.test(id);
+}
+
+function supportsLowEffort(id: string): boolean {
+  return !/^hy4/i.test(id);
 }
 
 function collectRawModels(node: unknown, out: RawModelInput[], depth = 0): void {
@@ -86,6 +90,56 @@ function collectRawModels(node: unknown, out: RawModelInput[], depth = 0): void 
   for (const [key, value] of Object.entries(obj)) {
     if (/model/i.test(key) || key === 'data') collectRawModels(value, out, depth + 1);
   }
+}
+
+function normalizeHeatmapDate(raw: string, dayOfMonth: string): string | undefined {
+  const full = raw.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (full) {
+    return `${full[1]}-${full[2]!.padStart(2, '0')}-${full[3]!.padStart(2, '0')}`;
+  }
+  const monthDay = raw.trim().match(/^(\d{1,2})[.\-/](\d{1,2})$/);
+  if (monthDay) {
+    const now = new Date();
+    const month = Number(monthDay[1]);
+    const day = Number(monthDay[2]);
+    if (month === now.getMonth() + 1) {
+      return `${now.getFullYear()}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+    return undefined;
+  }
+  if (/^\d{1,2}$/.test(raw.trim())) return String(Number(raw.trim()));
+  return dayOfMonth;
+}
+
+export function activeDatesFromHeatmap(
+  data: Record<string, unknown>,
+  todayKey: string,
+  dayOfMonth: string
+): { activeDates: string[]; todayActive: boolean } | undefined {
+  const cells = data.cells;
+  if (!Array.isArray(cells)) return undefined;
+
+  const dates = new Set<string>();
+  for (const cell of cells) {
+    if (!cell || typeof cell !== 'object') continue;
+    const obj = cell as Record<string, unknown>;
+    const score = Number(obj.score ?? obj.value ?? obj.count ?? 0);
+    if (!Number.isFinite(score) || score <= 0) continue;
+    const raw = firstStringOf(obj, ['date', 'day', 'date_str', 'target_date']);
+    if (!raw) continue;
+    const normalized = normalizeHeatmapDate(raw, dayOfMonth);
+    if (normalized) dates.add(normalized);
+  }
+
+  const todayRaw =
+    typeof data.today === 'string' || typeof data.today === 'number'
+      ? String(data.today)
+      : todayKey;
+  const today = normalizeHeatmapDate(todayRaw, dayOfMonth) ?? todayKey;
+  return {
+    activeDates: [...dates].sort(),
+    todayActive: dates.has(today) || dates.has(dayOfMonth),
+  };
 }
 
 function collectActiveDates(value: unknown, out: Set<string>, depth = 0): void {
@@ -116,12 +170,9 @@ function collectActiveDates(value: unknown, out: Set<string>, depth = 0): void {
 }
 
 const FALLBACK_ACTIVE_CHECKIN_MODELS: ActiveCheckinModel[] = [
-  { id: 'copilot/gpt-5-mini', label: 'GPT-5 mini', multiplier: 0.1 },
-  { id: 'copilot/gpt-5.4-mini', label: 'GPT-5.4 mini', multiplier: 0.2 },
-  { id: 'copilot/oswe-vscode-prime', label: 'Raptor mini', multiplier: 0.3 },
-  { id: 'copilot/claude-haiku-4.5', label: 'Claude Haiku 4.5', multiplier: 0.4 },
-  { id: 'gpt-5-mini', label: 'GPT-5 mini', multiplier: 0.5 },
-  { id: 'gpt-5.4-mini', label: 'GPT-5.4 mini', multiplier: 0.6 },
+  { id: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', multiplier: 0.1 },
+  { id: 'glm-5.4', label: 'GLM 5.4', multiplier: 0.2 },
+  { id: 'kimi-k2.8-preview', label: 'Kimi K2.8 Preview', multiplier: 0.3 },
 ];
 
 export class UpstreamAuthError extends Error {
@@ -1420,6 +1471,7 @@ export class CodeBuddyUpstreamClient {
   /** Read the monthly active calendar and decide whether today is already active. */
   async fetchMonthlyActiveMap(cred: PoolAccountCredential): Promise<MonthlyActiveMapInfo | undefined> {
     const paths = [
+      'heatmap',
       'calendar',
       'active-calendar',
       'active-map',
@@ -1434,12 +1486,17 @@ export class CodeBuddyUpstreamClient {
     for (const path of paths) {
       let res;
       try {
-        res = await this.callGrowthApi(cred, path, 'GET', undefined, true);
+        res = await this.callGrowthApi(cred, path, 'GET', undefined, path !== 'heatmap');
       } catch (err) {
         if (isUpstreamAuthError(err)) throw err;
         continue;
       }
       if (res.code !== 0 || !res.data) continue;
+      if (path === 'heatmap') {
+        const parsed = activeDatesFromHeatmap(res.data, today, dayOfMonth);
+        if (parsed) return { ...parsed, source: 'heatmap' };
+        continue;
+      }
       const dates = new Set<string>();
       collectActiveDates(res.data, dates);
       if (dates.size === 0) continue;
@@ -1478,39 +1535,76 @@ export class CodeBuddyUpstreamClient {
     const base = chatBaseOf(cred);
     const url = `${base}/v2/chat/completions`;
     const failures: string[] = [];
+    const conversationId = randomUUID();
+    const messageId = randomUUID();
 
     for (const model of models) {
-      const ids = model.id.includes('/') ? [model.id] : [`copilot/${model.id}`, model.id];
+      const ids = model.id.includes('/') ? [model.id] : [model.id, `copilot/${model.id}`];
       for (const id of ids) {
         try {
           const resp = await this.doFetch(url, {
             method: 'POST',
             headers: {
               ...buildBillingHeaders(cred, base),
+              Accept: 'text/event-stream, application/json',
+              'X-Conversation-ID': conversationId,
+              'X-Session-ID': conversationId,
               'X-Conversation-Request-ID': randomUUID(),
+              'X-Conversation-Message-ID': messageId,
+              'X-Model-ID': id,
+              'X-Agent-Type': 'craft',
+              'X-Product': 'SaaS',
+              'X-Trace-ID': randomUUID().replace(/-/g, ''),
             },
             body: JSON.stringify({
               model: id,
+              user: cred.uid || undefined,
+              conversationId,
               messages: [{ role: 'user', content: 'a' }],
-              stream: false,
+              stream: true,
               temperature: 0,
-              max_tokens: 1,
+              max_tokens: 16,
+              thinking: { type: 'disabled' },
+              output_config: { effort: 'low' },
+              ...(supportsLowEffort(id) ? { reasoning_effort: 'low' } : {}),
             }),
             signal: AbortSignal.timeout(JSON_TIMEOUT_MS),
           });
-          const text = await resp.text();
+
+          const reader = resp.body?.getReader();
+          let head = '';
+          if (reader) {
+            const decoder = new TextDecoder();
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              head += decoder.decode(value, { stream: true });
+              if (head.length > 16_000) break;
+              if (head.includes('[DONE]')) break;
+            }
+          } else {
+            head = (await resp.text()).slice(0, 16_000);
+          }
+
           let json: Record<string, unknown> | undefined;
           try {
-            json = JSON.parse(text) as Record<string, unknown>;
+            const dataLine = head
+              .split(/\r?\n/)
+              .find((line) => line.trim().startsWith('data:'))
+              ?.slice(5)
+              .trim();
+            if (dataLine && dataLine !== '[DONE]') {
+              json = JSON.parse(dataLine) as Record<string, unknown>;
+            }
           } catch {
             json = undefined;
           }
           this.checkAuthRejection(resp.status, json);
           const code = typeof json?.code === 'number' ? json.code : undefined;
-          if (resp.ok && (code === undefined || code === 0)) {
+          if (resp.ok && (code === undefined || code === 0) && head.includes('data:')) {
             return { ok: true, model: id };
           }
-          failures.push(`${id}: HTTP ${resp.status} ${text.slice(0, 160)}`);
+          failures.push(`${id}: HTTP ${resp.status} ${head.slice(0, 160)}`);
         } catch (err) {
           if (isUpstreamAuthError(err)) throw err;
           failures.push(`${id}: ${err instanceof Error ? err.message : String(err)}`);

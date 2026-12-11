@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mergeIndexes } from '../src/chat-history-sync.js';
 import {
   credentialFromManualToken,
   decodeJwtClaims,
@@ -18,6 +17,7 @@ import {
 import { parseTransferJson, serializeTransferJson } from '../src/transfer.js';
 import type { PoolAccountCredential } from '../src/types.js';
 import {
+  activeDatesFromHeatmap,
   CodeBuddyUpstreamClient,
   isUpstreamAuthError,
   resolveCnGatewayOverride,
@@ -587,29 +587,23 @@ describe('web center SSO bridge (account-specific web login)', () => {
   });
 });
 
-describe('chat history merge on account switch', () => {
-  it('puts previous account conversations first and keeps their version on conflict', () => {
-    const merged = mergeIndexes(
+describe('growth heatmap', () => {
+  it('only counts cells with positive score as active', () => {
+    const parsed = activeDatesFromHeatmap(
       {
-        conversations: [
-          { id: 'a1', title: 'A version' },
-          { id: 'a2', title: 'A second' },
-          { id: 'a3', title: 'A third' },
+        today: '2026-12-11',
+        range: { start: '2026-12-01', end: '2026-12-31' },
+        cells: [
+          { date: '2026-12-10', score: 12 },
+          { date: '2026-12-11', score: 30 },
+          { date: '2026-12-12', score: 0 },
         ],
-        current: 'a3',
       },
-      {
-        conversations: [
-          { id: 'b1', title: 'B first' },
-          { id: 'b2', title: 'B second' },
-          { id: 'a1', title: 'B version' },
-        ],
-        current: 'b1',
-      }
+      '2026-12-11',
+      '11'
     );
 
-    expect(merged.conversations.map((c) => c.id)).toEqual(['a1', 'a2', 'a3', 'b1', 'b2']);
-    expect(merged.conversations[0]?.title).toBe('A version');
-    expect(merged.current).toBe('b1');
+    expect(parsed?.activeDates).toEqual(['2026-12-10', '2026-12-11']);
+    expect(parsed?.todayActive).toBe(true);
   });
 });

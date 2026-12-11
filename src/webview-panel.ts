@@ -871,8 +871,6 @@ export class PoolWebviewPanel implements vscode.Disposable {
       html += '<div class="setting-row"><div><div><strong>每天自动积分签到</strong></div><div class="setting-desc">后台为池内国内个人号自动签到（先读状态，已签不重复写）</div></div>';
       html += '<input type="checkbox" data-setting="autoCheckin" ' + (state.settings.autoCheckin ? 'checked' : '') + ' /></div>';
 
-      html += '<div class="setting-row"><div><div><strong>每日自动活跃签到</strong></div><div class="setting-desc">先拉取每月活跃地图，今日未活跃时用最低倍率模型自动发送一条最简对话</div></div>';
-      html += '<input type="checkbox" data-setting="autoActiveCheckin" ' + (state.settings.autoActiveCheckin ? 'checked' : '') + ' /></div>';
 
       html += '<div class="setting-row"><div><div><strong>自动领养 / 开盒与激活 Buddy</strong></div><div class="setting-desc">自动签署成长协议、接取/领取已完成任务、领养首只 Buddy、能量开盲盒并激活（解决 no active buddy）</div></div>';
       html += '<input type="checkbox" data-setting="autoClaimBuddy" ' + (state.settings.autoClaimBuddy ? 'checked' : '') + ' /></div>';
@@ -885,9 +883,6 @@ export class PoolWebviewPanel implements vscode.Disposable {
 
       html += '<div class="setting-row"><div><div><strong>启动时自动刷新账号有效期</strong></div><div class="setting-desc">勾选后每次扩展启动都会用 refreshToken 换取新 token 以延长有效期；不勾选则启动时不续期</div></div>';
       html += '<input type="checkbox" data-setting="renewOnStartup" ' + (state.settings.renewOnStartup ? 'checked' : '') + ' /></div>';
-
-      html += '<div class="setting-row"><div><div><strong>切换时同步聊天记录</strong></div><div class="setting-desc">切换账号时把前一个账号的会话合并到新账号，重复会话以前一个账号版本为准</div></div>';
-      html += '<input type="checkbox" data-setting="syncChatOnSwitch" ' + (state.settings.syncChatOnSwitch ? 'checked' : '') + ' /></div>';
 
       html += '<div class="setting-row"><div><div><strong>右下角极简角标</strong></div><div class="setting-desc">状态栏仅展示闪电图标与积分数字，隐藏昵称</div></div>';
       html += '<input type="checkbox" data-setting="statusBarCompact" ' + (state.settings.statusBarCompact ? 'checked' : '') + ' /></div>';

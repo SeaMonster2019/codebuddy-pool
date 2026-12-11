@@ -97,11 +97,6 @@
           "default": true,
           "description": "每日自动为勾选入池的国内个人账号执行签到（先查状态，已签不重复请求）"
         },
-        "codebuddyPool.autoActiveCheckin": {
-          "type": "boolean",
-          "default": false,
-          "description": "每日检查活跃地图，未活跃的入池账号自动用最低倍率模型发送一条最简对话"
-        },
         "codebuddyPool.autoTravel": {
           "type": "boolean",
           "default": true,
@@ -121,11 +116,6 @@
           "type": "boolean",
           "default": false,
           "description": "扩展启动时用 refreshToken 换取新 accessToken 以延长账号有效期（需要账号已保存 refreshToken）"
-        },
-        "codebuddyPool.syncChatOnSwitch": {
-          "type": "boolean",
-          "default": false,
-          "description": "切换账号时把前一个账号的聊天会话合并到新账号，重复会话以前一个账号版本为准"
         },
         "codebuddyPool.refreshIntervalMinutes": {
           "type": "number",

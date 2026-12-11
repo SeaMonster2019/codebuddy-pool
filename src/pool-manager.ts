@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
-import { syncChatHistoryBetweenAccounts } from './chat-history-sync.js';
 import { getActiveIdeAccountInfo, switchIdeToAccount } from './ide-switcher.js';
 import {
   credentialFromManualToken,
@@ -132,12 +131,10 @@ export class AccountPoolManager implements vscode.Disposable {
     const cfg = vscode.workspace.getConfiguration('codebuddyPool');
     return {
       autoCheckin: cfg.get<boolean>('autoCheckin', true),
-      autoActiveCheckin: cfg.get<boolean>('autoActiveCheckin', false),
       autoTravel: cfg.get<boolean>('autoTravel', true),
       autoClaimBuddy: cfg.get<boolean>('autoClaimBuddy', true),
       autoRedeemGrowth: cfg.get<boolean>('autoRedeemGrowth', false),
       renewOnStartup: cfg.get<boolean>('renewOnStartup', false),
-      syncChatOnSwitch: cfg.get<boolean>('syncChatOnSwitch', false),
       refreshIntervalMinutes: cfg.get<number>('refreshIntervalMinutes', 30),
       statusBarCompact: cfg.get<boolean>('statusBarCompact', false),
       cnGatewayBase: cfg.get<string>('cnGatewayBase', ''),
@@ -158,9 +155,6 @@ export class AccountPoolManager implements vscode.Disposable {
     }
     if (key === 'autoCheckin' && value === true) {
       void this.runAutoCheckinIfDue();
-    }
-    if (key === 'autoActiveCheckin' && value === true) {
-      void this.refreshAllAccounts({ runAutoTasks: true, silentNotifications: true });
     }
     if ((key === 'autoTravel' || key === 'autoClaimBuddy') && value === true) {
       void this.runAutoTravelForPool();
@@ -201,10 +195,6 @@ export class AccountPoolManager implements vscode.Disposable {
           : [],
         autoCheckinFailures: savedState.autoCheckinFailures ?? 0,
         autoCheckinLastAttemptMs: savedState.autoCheckinLastAttemptMs,
-        autoActiveCheckinDay: savedState.autoActiveCheckinDay,
-        autoActiveCheckinDoneIds: Array.isArray(savedState.autoActiveCheckinDoneIds)
-          ? savedState.autoActiveCheckinDoneIds
-          : [],
       };
     }
 
@@ -756,38 +746,9 @@ export class AccountPoolManager implements vscode.Disposable {
     this.busyAction = `正在切换到 ${name}…`;
     this._onDidChange.fire();
 
-    let undoChatSync: (() => void) | undefined;
-    if (this.getSettings().syncChatOnSwitch) {
-      const previous = this.state.activeAccountId
-        ? this.credentials.get(this.state.activeAccountId)
-        : undefined;
-      if (previous && previous.uid !== cred.uid) {
-        try {
-          const workspacePath =
-            vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ??
-            vscode.workspace.workspaceFile?.fsPath ??
-            '';
-          const result = syncChatHistoryBetweenAccounts(
-            previous.uid,
-            cred.uid,
-            workspacePath,
-            (m) => this.logChannel.appendLine(m)
-          );
-          undoChatSync = result.undo;
-          if (result.message) {
-            this.writeLog(result.changed ? 'success' : 'warn', '聊天同步', result.message, name);
-          }
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          this.writeLog('warn', '聊天同步', `合并会话失败（不影响切换）：${msg}`, name);
-        }
-      }
-    }
-
     try {
       const res = await switchIdeToAccount(cred, (m) => this.logChannel.appendLine(m));
       if (!res.ok) {
-        undoChatSync?.();
         this.writeLog('warn', '切换账号', res.error ?? '切换失败', name);
         void vscode.window.showWarningMessage(`切换「${name}」失败，账号池状态未变更：${res.error ?? '未知原因'}`);
         return false;
@@ -799,7 +760,6 @@ export class AccountPoolManager implements vscode.Disposable {
       void vscode.window.showInformationMessage(`已切换 CodeBuddy 账号至：${name}`);
       return true;
     } catch (err) {
-      undoChatSync?.();
       const msg = err instanceof Error ? err.message : String(err);
       this.writeLog('error', '切换账号', msg, name);
       void vscode.window.showErrorMessage(`切换账号失败：${msg}`);
@@ -869,46 +829,6 @@ export class AccountPoolManager implements vscode.Disposable {
         }
       } else {
         checkin = await this.upstream.fetchCheckinStatus(cred);
-      }
-
-      if (options?.runAutoTasks && settings.autoActiveCheckin && inPool) {
-        const today = localDayKey();
-        if (this.state.autoActiveCheckinDay !== today) {
-          this.state.autoActiveCheckinDay = today;
-          this.state.autoActiveCheckinDoneIds = [];
-        }
-        const done = this.state.autoActiveCheckinDoneIds ?? [];
-        if (!done.includes(id)) {
-          try {
-            const activeMap = await this.upstream.fetchMonthlyActiveMap(cred);
-            if (activeMap?.todayActive) {
-              this.writeLog(
-                'info',
-                '自动活跃签到',
-                `活跃地图显示今日已活跃（${activeMap.source}），跳过对话`,
-                name
-              );
-            } else {
-              const result = await this.upstream.sendActiveCheckinMessage(cred);
-              if (result.ok) {
-                this.writeLog('success', '自动活跃签到', `已用 ${result.model} 发送最简对话`, name);
-              } else {
-                this.writeLog('warn', '自动活跃签到', result.message ?? '发送失败', name);
-              }
-            }
-            done.push(id);
-            this.state.autoActiveCheckinDoneIds = done;
-            await this.saveState();
-          } catch (err) {
-            if (isUpstreamAuthError(err)) this.markAuthRejected(id, err.message);
-            this.writeLog(
-              'warn',
-              '自动活跃签到',
-              err instanceof Error ? err.message : String(err),
-              name
-            );
-          }
-        }
       }
 
       // 2. Buddy Travel + Auto Claim/Open/Activate Buddy ( skip enterprise accounts )
@@ -1119,6 +1039,42 @@ export class AccountPoolManager implements vscode.Disposable {
     }
   }
 
+  private async sendActiveCheckinViaCodeBuddy(
+    cred: PoolAccountCredential
+  ): Promise<{ ok: boolean; message?: string; via?: string }> {
+    if (this.state.activeAccountId !== cred.id) {
+      const switched = await switchIdeToAccount(cred, (m) => this.logChannel.appendLine(m));
+      if (!switched.ok) {
+        return { ok: false, message: switched.error ?? '切换 CodeBuddy 账号失败' };
+      }
+      this.state.activeAccountId = cred.id;
+      await this.saveState();
+    }
+
+    try {
+      const result = await vscode.commands.executeCommand<{ completion?: unknown }>(
+        'tencentcloud.codingcopilot.chat.sendMessage',
+        {
+          message: 'a',
+          inputPhrase: [{ type: 'text', content: 'a', expandContent: 'a' }],
+          options: {
+            headless: true,
+            waitForCompletion: true,
+            timeout: 60_000,
+            withSummary: false,
+            agentic: false,
+            isWecomAiBot: false,
+            agentName: 'craft',
+          },
+        }
+      );
+      if (!result) return { ok: false, message: 'chat.sendMessage 无返回结果' };
+      return { ok: true, via: 'codebuddy-chat' };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
   async activeCheckinPooledAccounts(): Promise<void> {
     const targets = this.state.pooledAccountIds.filter((id) => this.credentials.has(id));
     if (targets.length === 0) {
@@ -1149,10 +1105,19 @@ export class AccountPoolManager implements vscode.Disposable {
             this.writeLog('info', '批量活跃签到', `活跃地图显示今日已活跃（${activeMap.source}），跳过对话`, name);
             continue;
           }
-          const result = await this.upstream.sendActiveCheckinMessage(cred);
+          let result = await this.sendActiveCheckinViaCodeBuddy(cred);
+          if (!result.ok) {
+            const fallback = await this.upstream.sendActiveCheckinMessage(cred);
+            result = fallback.ok
+              ? { ok: true, via: `direct-chat:${fallback.model}` }
+              : {
+                  ok: false,
+                  message: `CodeBuddy 命令失败：${result.message ?? '未知'}；直连失败：${fallback.message ?? '未知'}`,
+                };
+          }
           if (result.ok) {
             succeeded++;
-            this.writeLog('success', '批量活跃签到', `已用 ${result.model} 发送最简对话`, name);
+            this.writeLog('success', '批量活跃签到', `通过 ${result.via ?? '未知通道'} 发送最简对话`, name);
           } else {
             failed++;
             this.writeLog('warn', '批量活跃签到', result.message ?? '发送失败', name);
