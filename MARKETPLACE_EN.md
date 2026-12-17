@@ -6,7 +6,7 @@
 
 # CodeBuddy Account Pool
 
-Manage multiple CodeBuddy / WorkBuddy accounts in VS Code: live credit monitoring, expiry reminders, seamless switching, automatic check-in, plus Buddy adoption and travel automation.
+Manage multiple CodeBuddy / WorkBuddy accounts in VS Code: live credit monitoring, expiry reminders, seamless switching, automatic check-in, plus automated Buddy travel.
 
 ## Key Features
 
@@ -16,8 +16,8 @@ Manage multiple CodeBuddy / WorkBuddy accounts in VS Code: live credit monitorin
 - **Direct access to the web center**: Exchange cached credentials for a one-time login code, so opening the web center automatically signs in as the matching account instead of the previous browser user.
 - **Smart sorting**: Accounts are ordered by availability first, then expiring soonest, then highest credits, then freshest credentials.
 - **Automatic check-in**: Daily automatic check-in for China-edition personal accounts in the pool, without repeat requests for accounts already checked in.
-- **Automatic Buddy adoption**: Automatically signs the growth agreement, claims growth tasks, adopts the first Buddy, opens boxes, and activates Buddies — solving the `no active buddy` travel block.
 - **Automatic travel**: Automatically claims completed travel rewards and dispatches the next trip, collecting at the earliest arrival time.
+- **No-Buddy guard**: When an account has no usable Buddy, travel stops and prompts you to adopt or activate one manually in the growth center.
 - **Growth rewards**: Optionally redeem 7/14/28-day consecutive check-in milestone rewards.
 
 ## Quick Start
@@ -25,7 +25,7 @@ Manage multiple CodeBuddy / WorkBuddy accounts in VS Code: live credit monitorin
 1. Click the status bar badge in the bottom-right corner to open the account pool management window.
 2. Click "Sync Local Logins" to import accounts already logged in on this machine.
 3. Select the accounts to include in automation tasks.
-4. Click "Switch To", "签到" (Check In), "领Buddy" (Get Buddy), "旅行" (Travel), or "网页中心" (Web Center) on an account card to act.
+4. Click "Switch To", "签到" (Check In), "旅行" (Travel), or "网页中心" (Web Center) on an account card to act.
 
 Batch check-in, batch travel, and background automatic tasks only apply to accounts selected for the pool.
 
@@ -41,7 +41,7 @@ The commands are titled in Chinese in the extension; the descriptions below are 
 | 打开当前账号的网页界面中心 | Open the web center with the current account (auto-switches the web login state) |
 | 刷新所有账号积分与状态 | Refresh all accounts and trigger automatic tasks |
 | 一键签到所有池内账号 | Check in all accounts in the pool |
-| 一键执行所有池内账号旅行（自动领Buddy+领奖+出发） | Batch claim rewards, get Buddies, and dispatch trips |
+| 一键执行所有池内账号旅行（自动领奖+出发） | Batch claim rewards and dispatch trips |
 | 从本机同步已登录账号 | Re-scan logins on this machine |
 | 扫码 / 网页登录添加新账号 | Add a China- or global-edition account |
 | 显示运行日志 | Open the output channel for troubleshooting |
@@ -52,7 +52,6 @@ The commands are titled in Chinese in the extension; the descriptions below are 
 | --- | --- | --- |
 | `codebuddyPool.autoCheckin` | `true` | Daily automatic check-in |
 | `codebuddyPool.autoTravel` | `true` | Automatically claim rewards and dispatch the next trip |
-| `codebuddyPool.autoClaimBuddy` | `true` | Automatic Buddy adoption / box opening / activation |
 | `codebuddyPool.autoRedeemGrowth` | `false` | Automatic redemption of streak milestone rewards |
 | `codebuddyPool.renewOnStartup` | `false` | Exchange the refreshToken for a new accessToken on startup to extend account validity |
 | `codebuddyPool.refreshIntervalMinutes` | `30` | Background polling interval in minutes; set to `0` to disable |

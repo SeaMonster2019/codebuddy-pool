@@ -12,7 +12,7 @@
 [![Build and Release](https://github.com/SeaMonster2019/codebuddy-pool/actions/workflows/publish.yml/badge.svg)](https://github.com/SeaMonster2019/codebuddy-pool/actions/workflows/publish.yml)
 [![Releases](https://img.shields.io/github/v/release/SeaMonster2019/codebuddy-pool?include_prereleases)](https://github.com/SeaMonster2019/codebuddy-pool/releases)
 
-A lightweight, focused VS Code extension for managing multiple CodeBuddy / WorkBuddy accounts. It brings accounts already logged in on this machine, accounts added via QR-code sign-in, and manually entered tokens together into a single panel, with credit monitoring, expiry reminders, seamless switching, automatic check-in, automatic Buddy adoption, and automated travel.
+A lightweight, focused VS Code extension for managing multiple CodeBuddy / WorkBuddy accounts. It brings accounts already logged in on this machine, accounts added via QR-code sign-in, and manually entered tokens together into a single panel, with credit monitoring, expiry reminders, seamless switching, automatic check-in, and automated Buddy travel.
 
 ## Features
 
@@ -34,10 +34,9 @@ A lightweight, focused VS Code extension for managing multiple CodeBuddy / WorkB
 ### Automatic Check-in & Buddy Travel
 
 - **Daily automatic check-in**: On startup and on a background schedule, checks the status of China-edition personal accounts in the pool before signing in, so accounts already checked in are not requested again.
-- **Automatic Buddy adoption**: Automatically signs the growth agreement, accepts and claims growth tasks, adopts the first Buddy, opens boxes with energy, and activates Buddies in the warehouse — solving the `no active buddy` deadlock.
 - **Automatic travel**: Automatically claims completed travel rewards and dispatches the next trip, with a built-in arrival wake-up timer that collects at the earliest `arrive_at` and sets off again.
 - **Growth rewards**: Optionally redeem 7/14/28-day consecutive check-in milestone rewards.
-- **Manual fallback**: Clicking "领Buddy" (Get Buddy) or "旅行" (Travel) on a single account forces the adoption flow, so you can recover immediately even if automatic claiming is turned off in settings.
+- **No-Buddy guard**: When an account has no usable Buddy, travel stops instead of running idle and prompts you to adopt or activate one manually in the growth center; clicking "旅行" (Travel) claims rewards and dispatches immediately.
 
 ## Installation
 
@@ -81,7 +80,7 @@ The extension is published on the following markets. Search for **CodeBuddy Pool
 1. Click the status bar badge in the bottom-right corner to open the account pool management window.
 2. Click "Sync Local Logins" to import CodeBuddy / WorkBuddy accounts already logged in on this machine.
 3. Select the accounts to include in automation tasks (batch check-in / batch travel / background polling only apply to selected accounts).
-4. Click "Switch To" on an account card to switch instantly; click "签到" (Check In), "领Buddy" (Get Buddy), or "旅行" (Travel) to run the action immediately.
+4. Click "Switch To" on an account card to switch instantly; click "签到" (Check In) or "旅行" (Travel) to run the action immediately.
 
 ## Command Palette
 
@@ -95,7 +94,7 @@ The commands are titled in Chinese in the extension; the descriptions below are 
 | `CodeBuddy Pool: 打开当前账号的网页界面中心` | Open the web center with the current account (auto-switches the web login state) |
 | `CodeBuddy Pool: 刷新所有账号积分与状态` | Refresh all accounts and trigger automatic tasks |
 | `CodeBuddy Pool: 一键签到所有池内账号` | Check in all accounts in the pool |
-| `CodeBuddy Pool: 一键执行所有池内账号旅行（自动领Buddy+领奖+出发）` | Batch claim rewards, get Buddies, and dispatch trips |
+| `CodeBuddy Pool: 一键执行所有池内账号旅行（自动领奖+出发）` | Batch claim rewards and dispatch trips |
 | `CodeBuddy Pool: 从本机 VS Code / 桌面端同步已登录账号` | Re-scan logins on this machine |
 | `CodeBuddy Pool: 扫码 / 网页登录添加新账号` | Add a China- or global-edition account |
 | `CodeBuddy Pool: 显示运行日志` | Open the output channel for troubleshooting |
@@ -106,7 +105,6 @@ The commands are titled in Chinese in the extension; the descriptions below are 
 | --- | --- | --- |
 | `codebuddyPool.autoCheckin` | `true` | Daily automatic check-in |
 | `codebuddyPool.autoTravel` | `true` | Automatically claim rewards and dispatch the next trip |
-| `codebuddyPool.autoClaimBuddy` | `true` | Automatic Buddy adoption / box opening / activation |
 | `codebuddyPool.autoRedeemGrowth` | `false` | Automatic redemption of consecutive check-in milestone rewards |
 | `codebuddyPool.renewOnStartup` | `false` | Exchange the refreshToken for a new accessToken on startup to extend account validity |
 | `codebuddyPool.refreshIntervalMinutes` | `30` | Background polling interval in minutes; set to `0` to disable |

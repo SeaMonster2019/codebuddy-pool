@@ -183,7 +183,6 @@ export interface MonthlyActiveMapInfo {
 export interface PoolSettingsView {
   autoCheckin: boolean;
   autoTravel: boolean;
-  autoClaimBuddy: boolean;
   autoRedeemGrowth: boolean;
   renewOnStartup: boolean;
   refreshIntervalMinutes: number;

@@ -23,7 +23,6 @@ const GLOBAL_DEFAULT_BASE = 'https://www.workbuddy.ai';
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const JSON_TIMEOUT_MS = 25000;
-const SAFE_CODE_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 
 export interface ActiveCheckinModel {
   id: string;
@@ -298,18 +297,6 @@ export interface RefreshTokenOutcome {
   refreshToken?: string;
   expiresInSec?: number;
   domain?: string;
-}
-
-export interface EnsureBuddyOutcome {
-  hasBuddy: boolean;
-  buddyName?: string;
-  instanceId?: number | string;
-  /** Actions performed during this ensure run (e.g. claimed first buddy, opened box, switched) */
-  actions: string[];
-  /** Credits gained from claiming completed growth tasks along the way */
-  taskCreditsGained: number;
-  /** Hint when the account still cannot get a Buddy yet (e.g. unfinished beginner task) */
-  blockedHint?: string;
 }
 
 export interface UpstreamClientOptions {
@@ -762,225 +749,6 @@ export class CodeBuddyUpstreamClient {
     };
   }
 
-  /**
-   * Automatically claim, open, or activate a Buddy so the account never gets stuck on `no active buddy`:
-   * 1. Sign Growth Agreement if not yet agreed (`/buddy/agreement`).
-   * 2. Auto-accept `not_accepted` growth tasks and claim `completed` tasks (`/tasks`, `/tasks/accept`, `/tasks/{code}/claim`) -> earns Energy, Credits & task Buddies.
-   * 3. Claim starter First Buddy (`POST /buddy/first`) if account has no active Buddy yet.
-   * 4. Open Buddy blind boxes if energy `affordable > 0` (`GET /buddy/quota` -> `POST /buddy/open`), ONLY when `allowOpenBox` is true (i.e. Buddy is not currently traveling!).
-   * 5. If still no active Buddy, inspect owned Buddy collection (`GET /buddy/list`) and activate one (`POST /buddy/switch`).
-   */
-  async ensureActiveBuddy(
-    cred: PoolAccountCredential,
-    options?: { allowOpenBox?: boolean }
-  ): Promise<EnsureBuddyOutcome> {
-    const actions: string[] = [];
-    let taskCreditsGained = 0;
-    const allowOpenBox = options?.allowOpenBox ?? true;
-
-    // Step 1: Check current active Buddy
-    let active = await this.fetchActiveBuddyInfo(cred);
-
-    // Step 2: Check & sign Growth Program Agreement if needed when no active Buddy
-    if (!active.hasActive) {
-      const agr = await this.callGrowthApi(cred, 'buddy/agreement', 'GET');
-      if (agr.code === 0 && agr.data?.agreed !== true) {
-        const signed = await this.callGrowthApi(cred, 'buddy/agreement', 'POST', { agree: true });
-        if (signed.code === 0) {
-          actions.push('签署成长计划协议');
-        }
-      }
-    }
-
-    // Step 3: Scan Growth Tasks — accept unaccepted tasks, claim completed ones, track first_buddy status
-    let firstBuddyTaskIncompleteTitle: string | undefined;
-    const tasksRes = await this.callGrowthApi(cred, 'tasks', 'GET', undefined, true);
-    if (tasksRes.code === 0 && Array.isArray(tasksRes.data?.tasks)) {
-      const tasks = tasksRes.data.tasks.filter(
-        (t): t is Record<string, unknown> => Boolean(t && typeof t === 'object')
-      );
-
-      const toAccept = tasks
-        .filter(
-          (t) =>
-            !t.locked &&
-            t.accept_status === 'not_accepted' &&
-            typeof t.task_code === 'string' &&
-            SAFE_CODE_RE.test(t.task_code)
-        )
-        .map((t) => String(t.task_code));
-
-      if (toAccept.length > 0) {
-        const accRes = await this.callGrowthApi(cred, 'tasks/accept', 'POST', {
-          task_codes: toAccept.slice(0, 20),
-        });
-        if (accRes.code === 0) {
-          actions.push(`自动接取 ${Math.min(toAccept.length, 20)} 个成长任务`);
-        }
-      }
-
-      for (const t of tasks) {
-        const code = typeof t.task_code === 'string' ? t.task_code : '';
-        if (!SAFE_CODE_RE.test(code) || t.locked) continue;
-        const status = String(t.accept_status ?? '');
-        const prog =
-          typeof t.progress === 'object' && t.progress !== null
-            ? (t.progress as Record<string, unknown>)
-            : undefined;
-        const cur = typeof prog?.current === 'number' ? prog.current : 0;
-        const target = typeof prog?.target === 'number' ? prog.target : 0;
-        const isDone = status === 'completed' || (target > 0 && cur >= target);
-
-        if (code === 'first_buddy') {
-          if (status !== 'claimed' && !isDone) {
-            firstBuddyTaskIncompleteTitle =
-              typeof t.title === 'string' && t.title ? t.title : '首只 Buddy 新手任务';
-          }
-          if (isDone && !active.hasActive) {
-            const firstRes = await this.callGrowthApi(cred, 'buddy/first', 'POST', {});
-            if (firstRes.code === 0) {
-              const fb =
-                typeof firstRes.data?.buddy === 'object' && firstRes.data.buddy !== null
-                  ? (firstRes.data.buddy as Record<string, unknown>)
-                  : undefined;
-              const fbName = typeof fb?.name === 'string' && fb.name ? fb.name : '首只 Buddy';
-              actions.push(`成功领养「${fbName}」`);
-              active = {
-                hasActive: true,
-                name: fbName,
-                ...(typeof fb?.instance_id === 'number' || typeof fb?.instance_id === 'string'
-                  ? { instanceId: fb.instance_id }
-                  : {}),
-              };
-            }
-          }
-          continue;
-        }
-
-        if (status === 'claimed' || t.claimed === true || !isDone) continue;
-        const claimRes = await this.callGrowthApi(cred, `tasks/${code}/claim`, 'POST', {});
-        if (claimRes.code === 0 && claimRes.data?.already_claimed !== true) {
-          const cGain =
-            typeof claimRes.data?.credit === 'number'
-              ? claimRes.data.credit
-              : typeof t.reward_credit === 'number'
-                ? t.reward_credit
-                : 0;
-          if (cGain > 0) taskCreditsGained += cGain;
-          const title = typeof t.title === 'string' && t.title ? t.title : code;
-          actions.push(`领取任务「${title}」奖励${cGain > 0 ? ` +${cGain}积分` : ''}`);
-        }
-      }
-    }
-
-    // Step 4: If still no active Buddy, attempt POST /buddy/first directly (covers cases where tasks list didn't gate it)
-    if (!active.hasActive) {
-      const firstRes = await this.callGrowthApi(cred, 'buddy/first', 'POST', {});
-      if (firstRes.code === 0 && firstRes.data?.buddy) {
-        const fb = firstRes.data.buddy as Record<string, unknown>;
-        const fbName = typeof fb?.name === 'string' && fb.name ? fb.name : '首只 Buddy';
-        actions.push(`成功领养「${fbName}」`);
-        active = {
-          hasActive: true,
-          name: fbName,
-          ...(typeof fb?.instance_id === 'number' || typeof fb?.instance_id === 'string'
-            ? { instanceId: fb.instance_id }
-            : {}),
-        };
-      }
-    }
-
-    // Step 5: Check Buddy blind-box quota (`GET /buddy/quota`) & open with accumulated energy if allowed
-    if (allowOpenBox) {
-      const quotaRes = await this.callGrowthApi(cred, 'buddy/quota', 'GET');
-      if (quotaRes.code === 0 && quotaRes.data) {
-        const affordable =
-          typeof quotaRes.data.affordable === 'number' ? quotaRes.data.affordable : 0;
-        const maxOpen =
-          typeof quotaRes.data.max_open_count === 'number' && quotaRes.data.max_open_count > 0
-            ? quotaRes.data.max_open_count
-            : 1;
-        if (affordable > 0) {
-          const count = Math.min(affordable, maxOpen);
-          const openRes = await this.callGrowthApi(cred, 'buddy/open', 'POST', {
-            count,
-            client_token: randomUUID(),
-          });
-          if (openRes.code === 0) {
-            let openedName = '新 Buddy';
-            const results = Array.isArray(openRes.data?.results) ? openRes.data.results : [];
-            const firstItem = results[0] as Record<string, unknown> | undefined;
-            const tpl = firstItem?.template as Record<string, unknown> | undefined;
-            if (typeof tpl?.name === 'string' && tpl.name) openedName = tpl.name;
-            else if (typeof openRes.data?.buddy === 'string' && openRes.data.buddy) {
-              openedName = openRes.data.buddy;
-            } else if (typeof openRes.data?.name === 'string' && openRes.data.name) {
-              openedName = openRes.data.name;
-            }
-            actions.push(`能量开启 Buddy 盲盒 ×${count}（获得「${openedName}」）`);
-            active = await this.fetchActiveBuddyInfo(cred);
-            if (!active.hasActive) {
-              active = { hasActive: true, name: openedName };
-            }
-          }
-        }
-      }
-    }
-
-    // Step 6: If still no active Buddy, check owned Buddy list (`/buddy/list`) and switch/activate the first one!
-    if (!active.hasActive) {
-      const listRes = await this.callGrowthApi(cred, 'buddy/list', 'GET');
-      if (listRes.code === 0 && Array.isArray(listRes.data?.buddies) && listRes.data.buddies.length > 0) {
-        const buddies = listRes.data.buddies.filter(
-          (b): b is Record<string, unknown> => Boolean(b && typeof b === 'object')
-        );
-        const current = buddies.find((b) => b.current_buddy === true || b.current_buddy === 1);
-        const pick = current ?? buddies[0];
-        if (pick) {
-          const instId = pick.instance_id;
-          const bName = typeof pick.name === 'string' && pick.name ? pick.name : 'Buddy';
-          if (current) {
-            active = {
-              hasActive: true,
-              name: bName,
-              ...(typeof instId === 'number' || typeof instId === 'string'
-                ? { instanceId: instId }
-                : {}),
-            };
-          } else if (typeof instId === 'number' || typeof instId === 'string') {
-            const sw = await this.callGrowthApi(cred, 'buddy/switch', 'POST', {
-              instance_id: instId,
-            });
-            if (sw.code === 0) {
-              actions.push(`已激活仓库中的「${bName}」`);
-              active = { hasActive: true, name: bName, instanceId: instId };
-            }
-          }
-        }
-      }
-    }
-
-    // Re-read active buddy once if we performed adoption/open actions without name
-    if (actions.length > 0 && !active.hasActive) {
-      active = await this.fetchActiveBuddyInfo(cred);
-    }
-
-    const blockedHint = !active.hasActive
-      ? firstBuddyTaskIncompleteTitle
-        ? `尚未拥有 Buddy：需先完成新手任务「${firstBuddyTaskIncompleteTitle}」（如在客户端发送一次对话）后即可自动领养`
-        : '尚未拥有可激活的 Buddy（请先完成一次对话解锁首只 Buddy 或积累 10 点能量开盒）'
-      : undefined;
-
-    return {
-      hasBuddy: active.hasActive,
-      ...(active.name ? { buddyName: active.name } : {}),
-      ...(active.instanceId !== undefined ? { instanceId: active.instanceId } : {}),
-      actions,
-      taskCreditsGained,
-      ...(blockedHint ? { blockedHint } : {}),
-    };
-  }
-
   /** Fetch current Buddy travel status. */
   async fetchBuddyTravelStatus(
     cred: PoolAccountCredential,
@@ -1202,38 +970,28 @@ export class CodeBuddyUpstreamClient {
   }
 
   /**
-   * Full closed-loop Buddy Travel + Auto-Adopt/Open/Activate cycle for one account:
+   * Full closed-loop Buddy Travel cycle for one account:
    * 1. Fetch travel status. If actively traveling, keep it untouched.
    * 2. If `arrived` (or unclaimed previous trip), claim travel gift first (`POST /buddy/travel/claim`).
-   * 3. When idle and `autoClaimBuddy !== false`, run `ensureActiveBuddy` (agreement -> tasks -> first buddy -> open box -> switch).
-   * 4. If not `dailyLimitReached`, dispatch Buddy on a new trip (`POST /buddy/travel/depart`).
-   * 5. If `depart` still answers `no active buddy`, run `ensureActiveBuddy` once more and retry `depart`!
+   * 3. If not `dailyLimitReached`, dispatch Buddy on a new trip (`POST /buddy/travel/depart`).
+   * 4. If `depart` answers `no active buddy`, stop and surface a clear hint for the user to handle manually.
    */
   async runBuddyTravelCycle(
     cred: PoolAccountCredential,
-    previous?: TravelInfo,
-    options?: { autoClaimBuddy?: boolean }
+    previous?: TravelInfo
   ): Promise<{
     info: TravelInfo;
     claimed: boolean;
     claimedCredit?: number;
     departed: boolean;
     departHours?: number;
-    buddyActions: string[];
-    taskCreditsGained: number;
   }> {
-    const autoClaimBuddy = options?.autoClaimBuddy ?? true;
-    const buddyActions: string[] = [];
-    let taskCreditsGained = 0;
-
     let info = await this.fetchBuddyTravelStatus(cred, previous);
     if (info.state === 'error' || info.state === 'traveling') {
       return {
         info,
         claimed: false,
         departed: false,
-        buddyActions,
-        taskCreditsGained,
       };
     }
 
@@ -1273,43 +1031,13 @@ export class CodeBuddyUpstreamClient {
           info: { ...info, state: 'error', error: `领旅行礼物失败：${claimRes.error}` },
           claimed: false,
           departed: false,
-          buddyActions,
-          taskCreditsGained,
         };
       }
     }
 
-    // Step 2: Proactively ensure active Buddy & spend accumulated energy on Buddy blind boxes while idle
-    let ensured: EnsureBuddyOutcome | undefined;
-    if (autoClaimBuddy) {
-      ensured = await this.ensureActiveBuddy(cred, { allowOpenBox: true });
-      buddyActions.push(...ensured.actions);
-      taskCreditsGained += ensured.taskCreditsGained;
-      if (ensured.buddyName) {
-        info = {
-          ...info,
-          buddyName: ensured.buddyName,
-          ...(ensured.instanceId !== undefined ? { buddyInstanceId: ensured.instanceId } : {}),
-          ...(info.state === 'no_buddy' && ensured.hasBuddy
-            ? { state: info.dailyLimitReached ? 'done' : 'idle', error: undefined }
-            : {}),
-        };
-      }
-    }
-
-    // Step 3: Depart if daily limit not reached
+    // Step 2: Depart if daily limit not reached
     if (!info.dailyLimitReached) {
-      let dep = await this.departBuddyTravel(cred);
-
-      // Recovery path: if autoClaimBuddy was off or initial check missed, and server says `no active buddy`
-      if (dep.noActiveBuddy && !ensured) {
-        ensured = await this.ensureActiveBuddy(cred, { allowOpenBox: true });
-        buddyActions.push(...ensured.actions);
-        taskCreditsGained += ensured.taskCreditsGained;
-        if (ensured.hasBuddy) {
-          dep = await this.departBuddyTravel(cred);
-        }
-      }
+      const dep = await this.departBuddyTravel(cred);
 
       if (dep.departed) {
         departed = true;
@@ -1335,9 +1063,7 @@ export class CodeBuddyUpstreamClient {
         info = {
           ...info,
           state: 'no_buddy',
-          error:
-            ensured?.blockedHint ??
-            '当前账号尚未领养或激活 Buddy（请先完成首次对话解锁首只 Buddy）',
+          error: '当前账号尚未拥有可用 Buddy，请前往成长中心手动领养或激活后再旅行',
         };
       } else if (dep.error) {
         info = { ...info, state: 'error', error: dep.error };
@@ -1352,8 +1078,6 @@ export class CodeBuddyUpstreamClient {
       ...(claimedCredit !== undefined ? { claimedCredit } : {}),
       departed,
       ...(departHours !== undefined ? { departHours } : {}),
-      buddyActions,
-      taskCreditsGained,
     };
   }
 

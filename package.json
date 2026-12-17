@@ -70,7 +70,7 @@
       },
       {
         "command": "codebuddyPool.travelAll",
-        "title": "一键执行所有池内账号旅行（自动领Buddy+领奖+出发）",
+        "title": "一键执行所有池内账号旅行（自动领奖+出发）",
         "category": "CodeBuddy Pool"
       },
       {
@@ -101,11 +101,6 @@
           "type": "boolean",
           "default": true,
           "description": "自动为勾选入池的账号领取已完成旅行积分并派出新一趟旅行（支持到点自动收菜再出发）"
-        },
-        "codebuddyPool.autoClaimBuddy": {
-          "type": "boolean",
-          "default": true,
-          "description": "自动签署成长协议、接取/领取已完成成长任务、领养首只 Buddy、用积攒能量开盲盒并激活 Buddy（解决 no active buddy 无法旅行问题）"
         },
         "codebuddyPool.autoRedeemGrowth": {
           "type": "boolean",

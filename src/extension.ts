@@ -75,7 +75,7 @@ function buildStatusBarTooltip(view: PoolFullStateView): vscode.MarkdownString {
     } else if (active.travel.state === 'arrived') {
       statusParts.push('🎁 旅行已归来待领奖');
     } else if (active.travel.state === 'no_buddy') {
-      statusParts.push('🥚 未领养 Buddy');
+      statusParts.push('🥚 缺少 Buddy，需手动领养');
     } else if (active.travel.dailyLimitReached || active.travel.state === 'done') {
       statusParts.push('🐾 旅行今日已满');
     } else {
@@ -144,7 +144,7 @@ async function showQuickSwitchPicker(
     if (soon > 0) details.push(`🔥 ${formatCreditsShort(soon)} 临期`);
     if (acc.checkin?.state === 'claimed') details.push('✓ 已签到');
     if (acc.travel?.state === 'traveling') details.push('🐾 旅行中');
-    if (acc.travel?.state === 'no_buddy') details.push('🥚 未领Buddy');
+    if (acc.travel?.state === 'no_buddy') details.push('🥚 缺少 Buddy');
 
     return {
       label: `${acc.isActive ? '$(check) ' : '$(account) '}${acc.name}`,

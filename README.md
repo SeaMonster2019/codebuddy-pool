@@ -12,7 +12,7 @@
 [![Build and Release](https://github.com/SeaMonster2019/codebuddy-pool/actions/workflows/publish.yml/badge.svg)](https://github.com/SeaMonster2019/codebuddy-pool/actions/workflows/publish.yml)
 [![Releases](https://img.shields.io/github/v/release/SeaMonster2019/codebuddy-pool?include_prereleases)](https://github.com/SeaMonster2019/codebuddy-pool/releases)
 
-轻量、专注的 **VS Code CodeBuddy / WorkBuddy 多账号池管理扩展**。把本机已登录账号、扫码新增账号和手动 Token 统一收纳到一个面板里，提供积分监控、临期提醒、无感切换、自动签到、Buddy 自动领养与自动旅行闭环。
+轻量、专注的 **VS Code CodeBuddy / WorkBuddy 多账号池管理扩展**。把本机已登录账号、扫码新增账号和手动 Token 统一收纳到一个面板里，提供积分监控、临期提醒、无感切换、自动签到与 Buddy 自动旅行。
 
 ## 功能特性
 
@@ -34,10 +34,9 @@
 ### 自动签到与 Buddy 旅行
 
 - **每日自动签到**：启动及后台定时为入池的国内个人账号签到，先查状态，已签到不重复写请求。
-- **自动领 Buddy**：自动签署成长协议、接取与领取成长任务、领养首只 Buddy、使用能量开盲盒、激活仓库中的 Buddy，解决 Buddy 未激活导致旅行卡住的问题。
 - **自动旅行**：自动领取已完成旅行奖励并派出下一趟，内置到站唤醒定时器，按最早到站时间精准收菜再出发。
 - **成长奖励**：可选自动兑换 7/14/28 天连续签到里程碑奖励。
-- **手动兜底**：点击单个账号的「领Buddy」或「旅行」时，会强制尝试自动领养流程，即使设置里关闭了自动领取也能立即自救。
+- **缺 Buddy 拦截**：账号没有可用 Buddy 时不会空跑，旅行会停下并提示前往成长中心手动领养或激活；点击「旅行」可立即领取奖励并派出。
 
 ## 安装
 
@@ -81,7 +80,7 @@ npm run package
 1. 点击右下角状态栏角标，打开账号池管理窗口。
 2. 点击「同步本机登录」导入当前机器上已有的 CodeBuddy / WorkBuddy 账号。
 3. 勾选需要纳入自动化任务的账号（批量签到 / 批量旅行 / 后台轮询只作用于入池账号）。
-4. 点击账号卡片上的「切换使用」即可热切换；点击「签到」「领Buddy」「旅行」可立即执行对应操作。
+4. 点击账号卡片上的「切换使用」即可热切换；点击「签到」「旅行」可立即执行对应操作。
 
 ## 命令面板
 
@@ -93,7 +92,7 @@ npm run package
 | `CodeBuddy Pool: 打开当前账号的网页界面中心` | 用当前账号缓存信息打开网页中心（自动切换网页登录态） |
 | `CodeBuddy Pool: 刷新所有账号积分与状态` | 刷新全部账号并触发自动任务 |
 | `CodeBuddy Pool: 一键签到所有池内账号` | 批量签到 |
-| `CodeBuddy Pool: 一键执行所有池内账号旅行（自动领Buddy+领奖+出发）` | 批量领奖、领 Buddy 并派出 |
+| `CodeBuddy Pool: 一键执行所有池内账号旅行（自动领奖+出发）` | 批量领奖并派出 |
 | `CodeBuddy Pool: 从本机 VS Code / 桌面端同步已登录账号` | 重新扫描本机登录态 |
 | `CodeBuddy Pool: 扫码 / 网页登录添加新账号` | 添加国内或国际账号 |
 | `CodeBuddy Pool: 显示运行日志` | 打开输出频道排查问题 |
@@ -104,7 +103,6 @@ npm run package
 | --- | --- | --- |
 | `codebuddyPool.autoCheckin` | `true` | 每日自动签到 |
 | `codebuddyPool.autoTravel` | `true` | 自动领奖并派出旅行 |
-| `codebuddyPool.autoClaimBuddy` | `true` | 自动领养 / 开盒 / 激活 Buddy |
 | `codebuddyPool.autoRedeemGrowth` | `false` | 自动兑换连签里程碑奖励 |
 | `codebuddyPool.renewOnStartup` | `false` | 启动时用 refreshToken 换取新 accessToken 以延长账号有效期 |
 | `codebuddyPool.refreshIntervalMinutes` | `30` | 后台轮询间隔，设为 `0` 关闭 |

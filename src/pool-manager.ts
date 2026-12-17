@@ -26,7 +26,6 @@ import type {
   PoolFullStateView,
   PoolPersistedState,
   PoolSettingsView,
-  TravelInfo,
 } from './types.js';
 import {
   CodeBuddyUpstreamClient,
@@ -132,7 +131,6 @@ export class AccountPoolManager implements vscode.Disposable {
     return {
       autoCheckin: cfg.get<boolean>('autoCheckin', true),
       autoTravel: cfg.get<boolean>('autoTravel', true),
-      autoClaimBuddy: cfg.get<boolean>('autoClaimBuddy', true),
       autoRedeemGrowth: cfg.get<boolean>('autoRedeemGrowth', false),
       renewOnStartup: cfg.get<boolean>('renewOnStartup', false),
       refreshIntervalMinutes: cfg.get<number>('refreshIntervalMinutes', 30),
@@ -156,7 +154,7 @@ export class AccountPoolManager implements vscode.Disposable {
     if (key === 'autoCheckin' && value === true) {
       void this.runAutoCheckinIfDue();
     }
-    if ((key === 'autoTravel' || key === 'autoClaimBuddy') && value === true) {
+    if (key === 'autoTravel' && value === true) {
       void this.runAutoTravelForPool();
     }
     this._onDidChange.fire();
@@ -796,7 +794,7 @@ export class AccountPoolManager implements vscode.Disposable {
     return this.switchToAccount(best.id);
   }
 
-  /** Refresh credits, check-in, Buddy adoption/opening, and travel for one account. */
+  /** Refresh credits, check-in, and Buddy travel for one account. */
   async refreshSingleAccount(
     id: string,
     options?: { runAutoTasks?: boolean; forceRefreshToken?: boolean }
@@ -831,17 +829,12 @@ export class AccountPoolManager implements vscode.Disposable {
         checkin = await this.upstream.fetchCheckinStatus(cred);
       }
 
-      // 2. Buddy Travel + Auto Claim/Open/Activate Buddy ( skip enterprise accounts )
+      // 2. Buddy Travel ( skip enterprise accounts )
       let travel = prev.travel;
       if (!cred.enterpriseId) {
         if (options?.runAutoTasks && settings.autoTravel && inPool) {
-          const res = await this.upstream.runBuddyTravelCycle(cred, prev.travel, {
-            autoClaimBuddy: settings.autoClaimBuddy,
-          });
+          const res = await this.upstream.runBuddyTravelCycle(cred, prev.travel);
           travel = res.info;
-          for (const act of res.buddyActions) {
-            this.writeLog('success', '自动领Buddy', act, name);
-          }
           if (res.claimed) {
             this.writeLog(
               'success',
@@ -859,7 +852,7 @@ export class AccountPoolManager implements vscode.Disposable {
               name
             );
           } else if (res.info.state === 'no_buddy' && prev.travel?.state !== 'no_buddy') {
-            this.writeLog('warn', '自动旅行', res.info.error ?? '尚未领养 Buddy', name);
+            this.writeLog('warn', '自动旅行', res.info.error ?? '尚未拥有可用 Buddy', name);
           }
         } else {
           const [st, activeBuddy] = await Promise.all([
@@ -1139,113 +1132,8 @@ export class AccountPoolManager implements vscode.Disposable {
     }
   }
 
-  /** Explicitly claim/adopt/open/activate Buddy for one account (and auto-depart if autoTravel is enabled). */
-  async claimBuddyForAccount(
-    id: string,
-    options?: { interactive?: boolean }
-  ): Promise<boolean> {
-    const cred = await this.ensureFreshCredential(id).catch(() => undefined);
-    if (!cred) return false;
-    const name = preferredAccountName(cred);
-    if (cred.enterpriseId) {
-      if (options?.interactive) {
-        void vscode.window.showInformationMessage(`${name}：企业账号不支持个人成长中心 Buddy 功能`);
-      }
-      return false;
-    }
-
-    this.busyAction = `正在为 ${name} 领取/激活 Buddy…`;
-    this._onDidChange.fire();
-
-    try {
-      const prev = this.state.snapshots[id] ?? {};
-      const st = await this.upstream.fetchBuddyTravelStatus(cred, prev.travel);
-      const isTraveling = st.state === 'traveling' || st.state === 'arrived';
-
-      const outcome = await this.upstream.ensureActiveBuddy(cred, {
-        allowOpenBox: !isTraveling,
-      });
-
-      for (const act of outcome.actions) {
-        this.writeLog('success', '领养Buddy', act, name);
-      }
-
-      let nextTravel: TravelInfo = {
-        ...st,
-        ...(outcome.buddyName ? { buddyName: outcome.buddyName } : {}),
-        ...(outcome.instanceId !== undefined ? { buddyInstanceId: outcome.instanceId } : {}),
-        ...(outcome.hasBuddy
-          ? { state: st.state === 'no_buddy' ? ('idle' as const) : st.state, error: undefined }
-          : { state: 'no_buddy' as const, error: outcome.blockedHint }),
-      };
-
-      // If Buddy is now ready and idle, and autoTravel is on, immediately send it on travel!
-      let departedMsg = '';
-      if (outcome.hasBuddy && nextTravel.state === 'idle' && !nextTravel.dailyLimitReached) {
-        const dep = await this.upstream.departBuddyTravel(cred);
-        if (dep.departed && dep.status) {
-          nextTravel = {
-            ...dep.status,
-            ...(outcome.buddyName ? { buddyName: outcome.buddyName } : {}),
-            ...(outcome.instanceId !== undefined ? { buddyInstanceId: outcome.instanceId } : {}),
-            lastAutoDepartDay: localDayKey(),
-          };
-          departedMsg = `，并已派出前往${dep.locationName ?? '旅行'}（${dep.hours ?? '?'}h）`;
-          this.writeLog('success', '自动旅行', `领养激活后已自动派出${departedMsg}`, name);
-        }
-      }
-
-      const credits =
-        outcome.taskCreditsGained > 0
-          ? await this.upstream.fetchCredits(cred).catch(() => prev.credits)
-          : prev.credits;
-
-      this.state.snapshots[id] = {
-        ...prev,
-        travel: nextTravel,
-        ...(credits ? { credits } : {}),
-      };
-      await this.saveState();
-      this.scheduleSmartTravelWakeup();
-
-      if (options?.interactive) {
-        if (outcome.hasBuddy) {
-          const summary =
-            outcome.actions.length > 0
-              ? `${outcome.actions.join('；')}${departedMsg}`
-              : `当前已激活 Buddy「${outcome.buddyName ?? 'Buddy'}」${departedMsg}`;
-          void vscode.window.showInformationMessage(`${name}：${summary}`);
-        } else {
-          const hint = outcome.blockedHint ?? '暂时无法领取 Buddy，请前往成长中心查看新手任务';
-          this.writeLog('warn', '领养Buddy', hint, name);
-          void vscode.window
-            .showWarningMessage(`${name}：${hint}`, '打开成长中心')
-            .then((choice) => {
-              if (choice === '打开成长中心') {
-                void resolveWebCenterUrl(cred).then((url) =>
-                  vscode.env.openExternal(vscode.Uri.parse(url))
-                );
-              }
-            });
-        }
-      }
-      return outcome.hasBuddy;
-    } catch (err: unknown) {
-      if (isUpstreamAuthError(err)) this.markAuthRejected(id, err.message);
-      const msg = err instanceof Error ? err.message : String(err);
-      this.writeLog('error', '领养Buddy', msg, name);
-      if (options?.interactive) {
-        void vscode.window.showErrorMessage(`${name} 领取 Buddy 失败：${msg}`);
-      }
-      return false;
-    } finally {
-      this.busyAction = undefined;
-      this._onDidChange.fire();
-    }
-  }
-
   /**
-   * Execute Buddy Travel (auto-claim Buddy + claim gift + depart) for one account.
+   * Execute Buddy Travel (claim gift + depart) for one account.
    * When `interactive: true`, always gives immediate VS Code popup notification feedback!
    */
   async travelAccount(
@@ -1267,14 +1155,10 @@ export class AccountPoolManager implements vscode.Disposable {
 
     try {
       const prev = this.state.snapshots[id] ?? {};
-      const settings = this.getSettings();
-      // When user clicks "旅行" manually, ALWAYS enable autoClaimBuddy so `no active buddy` is healed automatically!
-      const res = await this.upstream.runBuddyTravelCycle(cred, prev.travel, {
-        autoClaimBuddy: options?.interactive ? true : settings.autoClaimBuddy,
-      });
+      const res = await this.upstream.runBuddyTravelCycle(cred, prev.travel);
 
       const credits =
-        res.claimed || res.taskCreditsGained > 0
+        res.claimed
           ? await this.upstream.fetchCredits(cred).catch(() => prev.credits)
           : prev.credits;
 
@@ -1286,11 +1170,7 @@ export class AccountPoolManager implements vscode.Disposable {
       await this.saveState();
       this.scheduleSmartTravelWakeup();
 
-      for (const act of res.buddyActions) {
-        this.writeLog('success', '自动领Buddy', act, name);
-      }
-
-      const parts: string[] = [...res.buddyActions];
+      const parts: string[] = [];
       if (res.claimed) {
         parts.push(res.claimedCredit ? `领旅行礼 +${res.claimedCredit} 积分` : '已领旅行礼');
       }
@@ -1322,7 +1202,7 @@ export class AccountPoolManager implements vscode.Disposable {
           void vscode.window.showInformationMessage(`${name}：${msg}`);
         }
       } else if (res.info.state === 'no_buddy') {
-        const hint = res.info.error ?? '当前账号尚未拥有 Buddy，请先完成一次对话任务解锁首只 Buddy';
+        const hint = res.info.error ?? '当前账号尚未拥有可用 Buddy，请先到成长中心手动领养或激活';
         this.writeLog('warn', '喵喵旅行', hint, name);
         if (options?.interactive) {
           void vscode.window
@@ -1380,7 +1260,7 @@ export class AccountPoolManager implements vscode.Disposable {
       const summary = [
         `新派出 ${departedCount} 个`,
         `领奖 ${claimedCount} 个`,
-        ...(noBuddyCount > 0 ? [`${noBuddyCount} 个需先完成首次对话任务解锁首只 Buddy`] : []),
+        ...(noBuddyCount > 0 ? [`${noBuddyCount} 个需先在成长中心手动领养或激活 Buddy`] : []),
       ].join('，');
       void vscode.window.showInformationMessage(`批量旅行执行完成：${summary}`);
     } finally {

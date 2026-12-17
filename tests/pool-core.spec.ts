@@ -378,8 +378,7 @@ describe('upstream client: credits, check-in, Buddy travel, growth & CN gateway 
     await expect(auth401.fetchBuddyTravelStatus(makeCred())).rejects.toSatisfy(isUpstreamAuthError);
   });
 
-  it('auto-claims the first Buddy and departs when travel has no active buddy', async () => {
-    let departed = false;
+  it('blocks travel with a clear hint when the account has no active buddy', async () => {
     const nowSec = Math.floor(Date.now() / 1000);
     const json = (data: unknown) =>
       new Response(JSON.stringify(data), { status: 200 });
@@ -388,46 +387,14 @@ describe('upstream client: credits, check-in, Buddy travel, growth & CN gateway 
       if (u.includes('/buddy/travel/status')) {
         return json({
           code: 0,
-          data: departed
-            ? {
-                state: 'traveling',
-                depart_at: nowSec,
-                arrive_at: nowSec + 3600,
-                server_now: nowSec,
-                daily_limit_reached: true,
-                location: { name: '云海', duration_hours: 1 },
-              }
-            : { state: 'idle', server_now: nowSec, daily_limit_reached: false },
+          data: { state: 'idle', server_now: nowSec, daily_limit_reached: false },
         });
       }
-      if (u.includes('/buddy/agreement')) return json({ code: 0, data: { agreed: false } });
-      if (u.includes('/activity/growth/tasks')) {
-        return json({
-          code: 0,
-          data: {
-            tasks: [
-              {
-                task_code: 'first_buddy',
-                title: '首次对话',
-                accept_status: 'completed',
-                locked: false,
-                progress: { current: 1, target: 1 },
-              },
-            ],
-          },
-        });
-      }
-      if (u.includes('/buddy/first')) {
-        return json({ code: 0, data: { buddy: { name: '团子', instance_id: 42 } } });
-      }
-      if (u.includes('/buddy/quota')) return json({ code: 0, data: { affordable: 0 } });
-      if (u.includes('/buddy/list')) return json({ code: 0, data: { buddies: [] } });
       if (u.includes('/buddy/travel/config')) {
         return json({ code: 0, data: { locations: [{ id: 7, name: '云海' }] } });
       }
       if (u.includes('/buddy/travel/depart')) {
-        departed = true;
-        return json({ code: 0, data: { duration_hours: 1 } });
+        return json({ code: 403, msg: 'no active buddy' });
       }
       return new Response('{}', { status: 404 });
     });
@@ -435,15 +402,16 @@ describe('upstream client: credits, check-in, Buddy travel, growth & CN gateway 
     const client = new CodeBuddyUpstreamClient({ fetchImpl: mockFetch as unknown as typeof fetch });
     const cycle = await client.runBuddyTravelCycle(
       makeCred(),
-      { state: 'no_buddy', error: 'no active buddy', updatedAtMs: Date.now() },
-      { autoClaimBuddy: true }
+      { state: 'no_buddy', error: 'no active buddy', updatedAtMs: Date.now() }
     );
 
-    expect(cycle.buddyActions.some((a) => a.includes('成功领养'))).toBe(true);
-    expect(cycle.departed).toBe(true);
-    expect(cycle.info.state).toBe('traveling');
-    expect(cycle.info.buddyName).toBe('团子');
-    expect(cycle.info.buddyInstanceId).toBe(42);
+    expect(cycle.departed).toBe(false);
+    expect(cycle.claimed).toBe(false);
+    expect(cycle.info.state).toBe('no_buddy');
+    expect(cycle.info.error).toContain('手动领养或激活');
+    // Departure is attempted but no Buddy-claiming API is ever called.
+    expect(mockFetch.mock.calls.some(([u]) => String(u).includes('/buddy/first'))).toBe(false);
+    expect(mockFetch.mock.calls.some(([u]) => String(u).includes('/buddy/open'))).toBe(false);
   });
 
   it('completes OAuth start + poll flow with JWT fallback', async () => {
