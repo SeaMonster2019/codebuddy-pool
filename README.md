@@ -71,16 +71,12 @@ npm run package
 
 ## 市场发布
 
-扩展支持发布到两个互相独立的市场：
+扩展已发布到以下市场，可直接在对应编辑器的扩展市场搜索 **CodeBuddy Pool** 并安装：
 
-| 市场 | 覆盖编辑器 | 发布凭据 |
-| --- | --- | --- |
-| VS Code Marketplace | Visual Studio Code | Trusted Publishing / OIDC，无需 PAT |
-| Open VSX Registry | Cursor、VSCodium、Windsurf、Trae 等 | `OVSX_PAT` |
-
-`.github/workflows/publish.yml` 只在关键文件变更推送到 `main` 或手动触发时自动构建、打包并发布；`README.md`、`MARKETPLACE.md` 等描述类文件变更不会触发打包发布。
-
-VS Code Marketplace 需要先在 publisher 页面配置 Trusted Publishing 策略：`Repository owner` 为 `SeaMonster2019`，`Repository` 为 `codebuddy-pool`，`Workflow` 为 `publish.yml`。Open VSX 需要配置仓库 Secret `OVSX_PAT`；未配置时该市场会自动跳过。
+| 市场 | 适用编辑器 |
+| --- | --- |
+| VS Code Marketplace | Visual Studio Code |
+| Open VSX Registry | Cursor、VSCodium、Windsurf、Trae 等 |
 
 ## 快速使用
 
