@@ -1,7 +1,7 @@
 {
   "name": "codebuddy-pool",
   "displayName": "CodeBuddy Account Pool",
-  "description": "CodeBuddy / WorkBuddy 账号池：积分监控、临期提醒、无感切换、自动签到、Buddy 自动领养与旅行托管。",
+  "description": "CodeBuddy / WorkBuddy 账号池：积分监控、无感切换、自动签到与 Buddy 旅行托管 | Account pool: credits, switching, check-in & Buddy travel",
   "version": "0.1.6",
   "publisher": "codebuddy-pool",
   "license": "MIT",

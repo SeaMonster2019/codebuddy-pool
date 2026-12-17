@@ -1,3 +1,5 @@
+> 语言 / Language: **中文** | [English](README_EN.md)
+
 <p align="center">
   <img src="resources/codebuddy-pool-icon-v2.png" alt="CodeBuddy Pool" width="128" />
 </p>

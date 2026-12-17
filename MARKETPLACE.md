@@ -1,3 +1,5 @@
+> Language / 语言: **中文** | [English](https://github.com/SeaMonster2019/codebuddy-pool/blob/main/MARKETPLACE_EN.md)
+
 <p align="center">
   <img src="resources/icon.png" alt="CodeBuddy Pool" width="128" />
 </p>
@@ -33,12 +35,11 @@
 | --- | --- |
 | 打开账号池管理窗口 | 打开完整管理面板 |
 | 快速切换账号 | 弹出账号快速切换列表 |
-| 一键切换到最优账号 | 按临期和积分规则切换 |
+| 一键切换到最优账号（临期/高分优先） | 按临期和积分规则切换 |
 | 打开当前账号的网页界面中心 | 用当前账号缓存信息打开网页中心（自动切换网页登录态） |
 | 刷新所有账号积分与状态 | 刷新全部账号并触发自动任务 |
 | 一键签到所有池内账号 | 批量签到 |
-| 一键执行所有池内账号旅行 | 批量领奖、领 Buddy 并派出 |
-| 一键领养/开盒/激活 Buddy | 批量领取并激活 Buddy |
+| 一键执行所有池内账号旅行（自动领Buddy+领奖+出发） | 批量领奖、领 Buddy 并派出 |
 | 从本机同步已登录账号 | 重新扫描本机登录态 |
 | 扫码 / 网页登录添加新账号 | 添加国内或国际账号 |
 | 显示运行日志 | 打开输出频道排查问题 |
@@ -51,6 +52,7 @@
 | `codebuddyPool.autoTravel` | `true` | 自动领奖并派出旅行 |
 | `codebuddyPool.autoClaimBuddy` | `true` | 自动领养、开盒、激活 Buddy |
 | `codebuddyPool.autoRedeemGrowth` | `false` | 自动兑换连签里程碑 |
+| `codebuddyPool.renewOnStartup` | `false` | 启动时用 refreshToken 换新 accessToken 延长有效期 |
 | `codebuddyPool.refreshIntervalMinutes` | `30` | 后台轮询间隔，设为 `0` 关闭 |
 | `codebuddyPool.statusBarCompact` | `false` | 状态栏极简模式 |
 
@@ -65,3 +67,9 @@
 - 版本下载：https://github.com/SeaMonster2019/codebuddy-pool/releases
 
 本项目不是 CodeBuddy / WorkBuddy 官方产品，仅供个人学习与效率工具研究使用。
+
+## 支持项目
+
+如果这个插件对你有帮助，欢迎前往 [GitHub 仓库](https://github.com/SeaMonster2019/codebuddy-pool) 点亮一个 ⭐ Star，你的支持是我持续维护的动力！
+
+[![Star on GitHub](https://img.shields.io/github/stars/SeaMonster2019/codebuddy-pool.svg?style=social&label=Star)](https://github.com/SeaMonster2019/codebuddy-pool)
