@@ -2,7 +2,7 @@
   "name": "codebuddy-pool",
   "displayName": "CodeBuddy Account Pool",
   "description": "CodeBuddy / WorkBuddy 账号池：积分监控、无感切换、自动签到与 Buddy 旅行托管 | Account pool: credits, switching, check-in & Buddy travel",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "publisher": "codebuddy-pool",
   "license": "MIT",
   "icon": "resources/icon.png",
