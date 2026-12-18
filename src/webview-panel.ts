@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
+import { runMessageSyncPicker } from './message-sync-picker.js';
 import type { AccountPoolManager } from './pool-manager.js';
 import type { CodeBuddyRegion, PoolSettingsView } from './types.js';
 
@@ -93,6 +94,9 @@ export class PoolWebviewPanel implements vscode.Disposable {
           break;
         case 'openWebCenter':
           if (msg.accountId) await this.manager.openWebCenterForAccount(msg.accountId);
+          break;
+        case 'syncMessage':
+          if (msg.accountId) await runMessageSyncPicker(this.manager, msg.accountId);
           break;
         case 'refreshAll':
           await this.manager.refreshAllAccounts({ runAutoTasks: true, silentNotifications: false });
@@ -823,6 +827,9 @@ export class PoolWebviewPanel implements vscode.Disposable {
           if (!acc.enterprise) {
             html += '<button class="btn-secondary" data-act="travelOne" data-id="' + esc(acc.id) + '" ' + (busy ? 'disabled' : '') + ' title="领取旅行礼物 + 派出新旅行">旅行</button>';
           }
+          if (!acc.isActive) {
+            html += '<button class="btn-secondary" data-act="syncMessage" data-id="' + esc(acc.id) + '" ' + (busy ? 'disabled' : '') + ' title="从该账号复制一个完整对话到当前使用的账号">📨 同步对话</button>';
+          }
           html += '<button class="btn-secondary" data-act="openWebCenter" data-id="' + esc(acc.id) + '" title="用此账号缓存信息打开网页界面中心（自动切换网页登录态）">网页中心</button>';
           html += '<button class="btn-ghost" data-act="refreshOne" data-id="' + esc(acc.id) + '" ' + (busy ? 'disabled' : '') + ' title="单独刷新此账号">↻</button>';
           html += '<button class="btn-ghost btn-danger" data-act="removeOne" data-id="' + esc(acc.id) + '" title="从池中移除">✕</button>';
@@ -954,6 +961,9 @@ export class PoolWebviewPanel implements vscode.Disposable {
           break;
         case 'travelOne':
           vscode.postMessage({ type: 'travelOne', accountId: id });
+          break;
+        case 'syncMessage':
+          vscode.postMessage({ type: 'syncMessage', accountId: id });
           break;
         case 'openWebCenter':
           vscode.postMessage({ type: 'openWebCenter', accountId: id });

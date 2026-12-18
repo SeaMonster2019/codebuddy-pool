@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { runMessageSyncPicker } from './message-sync-picker.js';
 import { AccountPoolManager } from './pool-manager.js';
 import type { PoolAccountView, PoolFullStateView } from './types.js';
 import { PoolWebviewPanel } from './webview-panel.js';
@@ -238,6 +239,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     ),
     vscode.commands.registerCommand('codebuddyPool.syncLocal', () =>
       manager.syncLocalAccounts({ silent: false, clearDismissed: true })
+    ),
+    vscode.commands.registerCommand('codebuddyPool.copyConversation', () =>
+      runMessageSyncPicker(manager)
     ),
     vscode.commands.registerCommand('codebuddyPool.oauthLogin', async () => {
       const regionPick = await vscode.window.showQuickPick(

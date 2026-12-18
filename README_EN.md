@@ -23,6 +23,7 @@ A lightweight, focused VS Code extension for managing multiple CodeBuddy / WorkB
 - **Secure storage**: All credentials are stored in VS Code `SecretStorage`; nothing is embedded, uploaded, or shared.
 - **One-click switching**: Seamlessly switch the current VS Code session without restarting or reloading the window.
 - **Direct access to the web center**: Click "Web Center" on an account card or use the command palette command to exchange that account's cached credentials for a one-time login code, opening the web center already signed in as the correct account — so the browser no longer shows the previous user.
+- **Cross-account conversation sync**: Click "Sync Conversation" on another account's card to export one of its full conversations (including assistant replies) as a CodeBuddy archive file, then use the "Import" button in CodeBuddy's history panel to load it into the current account — effective immediately.
 
 ### Credits & Sorting
 
@@ -98,6 +99,7 @@ The commands are titled in Chinese in the extension; the descriptions below are 
 | `CodeBuddy Pool: 从本机 VS Code / 桌面端同步已登录账号` | Re-scan logins on this machine |
 | `CodeBuddy Pool: 扫码 / 网页登录添加新账号` | Add a China- or global-edition account |
 | `CodeBuddy Pool: 显示运行日志` | Open the output channel for troubleshooting |
+| `CodeBuddy Pool: 把其它账号的一个完整对话复制到当前账号` | Pick a source account and conversation, then copy it in full (including assistant replies) to the current account |
 
 ## Settings
 

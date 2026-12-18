@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import * as vscode from 'vscode';
+import {
+  buildConversationArchive,
+  listSyncConversations,
+  type SyncConversation,
+} from './chat-message-sync.js';
 import { getActiveIdeAccountInfo, switchIdeToAccount } from './ide-switcher.js';
 import {
   credentialFromManualToken,
@@ -1032,8 +1040,14 @@ export class AccountPoolManager implements vscode.Disposable {
     }
   }
 
-  private async sendActiveCheckinViaCodeBuddy(
-    cred: PoolAccountCredential
+  /**
+   * Ensure the IDE is logged in as `cred` and send one chat message via the
+   * CodeBuddy chat command, which creates a real conversation and persists it.
+   */
+  private async sendChatMessageOnActive(
+    cred: PoolAccountCredential,
+    message: string,
+    options?: { headless?: boolean; timeout?: number; phraseType?: string }
   ): Promise<{ ok: boolean; message?: string; via?: string }> {
     if (this.state.activeAccountId !== cred.id) {
       const switched = await switchIdeToAccount(cred, (m) => this.logChannel.appendLine(m));
@@ -1044,16 +1058,19 @@ export class AccountPoolManager implements vscode.Disposable {
       await this.saveState();
     }
 
+    const text = message.trim();
+    if (!text) return { ok: false, message: '消息内容为空' };
+
     try {
       const result = await vscode.commands.executeCommand<{ completion?: unknown }>(
         'tencentcloud.codingcopilot.chat.sendMessage',
         {
-          message: 'a',
-          inputPhrase: [{ type: 'text', content: 'a', expandContent: 'a' }],
+          message: text,
+          inputPhrase: [{ type: options?.phraseType ?? 'normal', content: text, expandContent: text }],
           options: {
-            headless: true,
+            headless: options?.headless ?? true,
             waitForCompletion: true,
-            timeout: 60_000,
+            timeout: options?.timeout ?? 60_000,
             withSummary: false,
             agentic: false,
             isWecomAiBot: false,
@@ -1065,6 +1082,61 @@ export class AccountPoolManager implements vscode.Disposable {
       return { ok: true, via: 'codebuddy-chat' };
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  private async sendActiveCheckinViaCodeBuddy(
+    cred: PoolAccountCredential
+  ): Promise<{ ok: boolean; message?: string; via?: string }> {
+    return this.sendChatMessageOnActive(cred, 'a', { phraseType: 'text' });
+  }
+
+  listConversationsForAccount(accountId: string): SyncConversation[] {
+    const cred = this.credentials.get(accountId);
+    if (!cred?.uid) return [];
+    return listSyncConversations(cred.uid);
+  }
+
+  /**
+   * Export a full chat conversation from a source account as a CodeBuddy
+   * importable archive file, ready to be loaded via CodeBuddy's own
+   * "Import Conversation" button (persists through the official flow).
+   */
+  exportConversationArchive(
+    sourceAccountId: string,
+    conversation: SyncConversation
+  ): { ok: boolean; filePath?: string; message?: string } {
+    const sourceCred = this.credentials.get(sourceAccountId);
+    if (!sourceCred?.uid) return { ok: false, message: '源账号不存在或无有效 uid' };
+
+    const built = buildConversationArchive(sourceCred.uid, conversation);
+    if (!built.ok || !built.archive) {
+      return { ok: false, message: built.message ?? '生成归档失败' };
+    }
+
+    try {
+      const workspace = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      const dir = workspace ?? os.tmpdir();
+      const safeName = (conversation.name || 'conversation')
+        .replace(/[\\/:*?"<>|\s]+/g, '_')
+        .slice(0, 40);
+      const filePath = path.join(
+        dir,
+        `codebuddy-conversation-${safeName}-${Date.now()}.json`
+      );
+      fs.writeFileSync(filePath, JSON.stringify(built.archive), 'utf-8');
+
+      this.writeLog(
+        'success',
+        '同步对话',
+        `已导出「${preferredAccountName(sourceCred)}」的完整对话「${conversation.name || '未命名'}」为归档文件`,
+        preferredAccountName(sourceCred)
+      );
+      return { ok: true, filePath };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.writeLog('error', '同步对话', message);
+      return { ok: false, message };
     }
   }
 

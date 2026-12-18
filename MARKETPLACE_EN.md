@@ -19,6 +19,7 @@ Manage multiple CodeBuddy / WorkBuddy accounts in VS Code: live credit monitorin
 - **Automatic travel**: Automatically claims completed travel rewards and dispatches the next trip, collecting at the earliest arrival time.
 - **No-Buddy guard**: When an account has no usable Buddy, travel stops and prompts you to adopt or activate one manually in the growth center.
 - **Growth rewards**: Optionally redeem 7/14/28-day consecutive check-in milestone rewards.
+- **Cross-account conversation sync**: Click "Sync Conversation" on another account's card to export one of its full conversations (including assistant replies) as a CodeBuddy archive file, then use the "Import" button in CodeBuddy's history panel to load it into the current account — effective immediately.
 
 ## Quick Start
 
@@ -45,6 +46,7 @@ The commands are titled in Chinese in the extension; the descriptions below are 
 | 从本机同步已登录账号 | Re-scan logins on this machine |
 | 扫码 / 网页登录添加新账号 | Add a China- or global-edition account |
 | 显示运行日志 | Open the output channel for troubleshooting |
+| 把其它账号的一个完整对话复制到当前账号 | Pick a source account and conversation, then copy it in full (including assistant replies) to the current account |
 
 ## Settings
 

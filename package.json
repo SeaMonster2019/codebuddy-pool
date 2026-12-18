@@ -87,6 +87,11 @@
         "command": "codebuddyPool.showLogs",
         "title": "显示运行日志",
         "category": "CodeBuddy Pool"
+      },
+      {
+        "command": "codebuddyPool.copyConversation",
+        "title": "把其它账号的一个完整对话复制到当前账号",
+        "category": "CodeBuddy Pool"
       }
     ],
     "configuration": {

@@ -1,4 +1,13 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import {
+  buildConversationArchive,
+  copyConversationToAccount,
+  extractUserMessageText,
+  type SyncConversation,
+} from '../src/chat-message-sync.js';
 import {
   credentialFromManualToken,
   decodeJwtClaims,
@@ -573,5 +582,189 @@ describe('growth heatmap', () => {
 
     expect(parsed?.activeDates).toEqual(['2026-12-10', '2026-12-11']);
     expect(parsed?.todayActive).toBe(true);
+  });
+});
+
+describe('chat message sync: extract clean user text', () => {
+  it('prefers extra.inputPhrase content', () => {
+    const text = extractUserMessageText({
+      role: 'user',
+      message: JSON.stringify({
+        role: 'user',
+        content: [{ type: 'text', text: '<user_query>\n自动提交代码\n</user_query>' }],
+      }),
+      extra: JSON.stringify({
+        inputPhrase: [{ type: 'normal', content: '自动提交代码', expandContent: '自动提交代码' }],
+      }),
+    });
+    expect(text).toBe('自动提交代码');
+  });
+
+  it('falls back to sourceContentBlocks when inputPhrase is missing', () => {
+    const text = extractUserMessageText({
+      role: 'user',
+      message: '{}',
+      extra: JSON.stringify({
+        sourceContentBlocks: [{ type: 'text', text: 'hello world', _meta: {} }],
+      }),
+    });
+    expect(text).toBe('hello world');
+  });
+
+  it('falls back to the <user_query> block inside message', () => {
+    const text = extractUserMessageText({
+      role: 'user',
+      message: JSON.stringify({
+        role: 'user',
+        content: [
+          {
+            type: 'text',
+            text: '<additional_data>date</additional_data>\n<user_query>\nfix the bug\n</user_query>',
+          },
+        ],
+      }),
+    });
+    expect(text).toBe('fix the bug');
+  });
+
+  it('returns empty for empty messages', () => {
+    expect(extractUserMessageText({ role: 'user', message: '', extra: '' })).toBe('');
+  });
+});
+
+describe('chat message sync: copy full conversation between accounts', () => {
+  const makeTree = (root: string, uid: string, workspaceHash: string, conversations: Array<{ id: string; name: string }>): void => {
+    const wsDir = path.join(root, uid, 'VSCode', uid, 'history', workspaceHash);
+    fs.mkdirSync(wsDir, { recursive: true });
+    const index = {
+      conversations: conversations.map((c) => ({
+        id: c.id,
+        name: c.name,
+        createdAt: '2026-12-18T00:00:00.000Z',
+        lastMessageAt: '2026-12-18T00:00:00.000Z',
+      })),
+      current: conversations[0]?.id,
+    };
+    fs.writeFileSync(path.join(wsDir, 'index.json'), JSON.stringify(index), 'utf-8');
+    for (const c of conversations) {
+      const convDir = path.join(wsDir, c.id);
+      fs.mkdirSync(path.join(convDir, 'messages'), { recursive: true });
+      fs.writeFileSync(path.join(convDir, 'index.json'), JSON.stringify({ messages: [{ id: 'm1', role: 'user' }, { id: 'm2', role: 'assistant' }] }), 'utf-8');
+      fs.writeFileSync(path.join(convDir, 'messages', 'm1.json'), JSON.stringify({ role: 'user', message: 'hi' }), 'utf-8');
+      fs.writeFileSync(path.join(convDir, 'messages', 'm2.json'), JSON.stringify({ role: 'assistant', message: 'hello' }), 'utf-8');
+    }
+  };
+
+  it('copies source conversation into target history with index entry', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-sync-'));
+    try {
+      const srcUid = 'src-uid';
+      const tgtUid = 'tgt-uid';
+      const ws = 'workspace-hash';
+      makeTree(root, srcUid, ws, [{ id: 'conv-1', name: 'My Chat' }]);
+      makeTree(root, tgtUid, ws, [{ id: 'existing', name: 'Existing' }]);
+
+      const conversation: SyncConversation = {
+        id: 'conv-1',
+        workspaceHash: ws,
+        name: 'My Chat',
+        createdAt: '2026-12-18T00:00:00.000Z',
+      };
+      const result = copyConversationToAccount(srcUid, tgtUid, conversation, root);
+      expect(result.ok).toBe(true);
+
+      const targetWs = path.join(root, tgtUid, 'VSCode', tgtUid, 'history', ws);
+      const targetIndex = JSON.parse(fs.readFileSync(path.join(targetWs, 'index.json'), 'utf-8'));
+      expect(targetIndex.conversations.map((c: { id: string }) => c.id)).toContain('conv-1');
+      // original conversation preserved
+      expect(targetIndex.conversations.map((c: { id: string }) => c.id)).toContain('existing');
+      // full messages copied including assistant reply
+      const targetConv = path.join(targetWs, 'conv-1');
+      expect(fs.existsSync(path.join(targetConv, 'messages', 'm1.json'))).toBe(true);
+      expect(fs.existsSync(path.join(targetConv, 'messages', 'm2.json'))).toBe(true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('overwrites an existing conversation with same id', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-sync-'));
+    try {
+      const srcUid = 'src-uid';
+      const tgtUid = 'tgt-uid';
+      const ws = 'workspace-hash';
+      makeTree(root, srcUid, ws, [{ id: 'conv-1', name: 'Source Version' }]);
+      makeTree(root, tgtUid, ws, [{ id: 'conv-1', name: 'Old Version' }]);
+      // differentiate source message content
+      fs.writeFileSync(
+        path.join(root, srcUid, 'VSCode', srcUid, 'history', ws, 'conv-1', 'messages', 'm1.json'),
+        JSON.stringify({ role: 'user', message: 'from source' }),
+        'utf-8'
+      );
+
+      const conversation: SyncConversation = { id: 'conv-1', workspaceHash: ws, name: 'Source Version' };
+      const result = copyConversationToAccount(srcUid, tgtUid, conversation, root);
+      expect(result.ok).toBe(true);
+
+      const targetIndex = JSON.parse(
+        fs.readFileSync(path.join(root, tgtUid, 'VSCode', tgtUid, 'history', ws, 'index.json'), 'utf-8')
+      );
+      const ids = targetIndex.conversations.map((c: { id: string }) => c.id);
+      expect(ids.filter((id: string) => id === 'conv-1')).toHaveLength(1);
+      expect(targetIndex.conversations.find((c: { id: string }) => c.id === 'conv-1').name).toBe('Source Version');
+      const copied = JSON.parse(
+        fs.readFileSync(path.join(root, tgtUid, 'VSCode', tgtUid, 'history', ws, 'conv-1', 'messages', 'm1.json'), 'utf-8')
+      );
+      expect(copied.message).toBe('from source');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects same source and target account', () => {
+    const result = copyConversationToAccount('same', 'same', { id: 'x', workspaceHash: 'w', name: '' });
+    expect(result.ok).toBe(false);
+  });
+});
+
+describe('chat message sync: build importable archive', () => {
+  it('builds a CodeBuddy conversation archive with full messages', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-archive-'));
+    try {
+      const uid = 'src-uid';
+      const ws = 'workspace-hash';
+      const wsDir = path.join(root, uid, 'VSCode', uid, 'history', ws);
+      fs.mkdirSync(path.join(wsDir, 'conv-1', 'messages'), { recursive: true });
+      fs.writeFileSync(
+        path.join(wsDir, 'index.json'),
+        JSON.stringify({
+          conversations: [
+            { id: 'conv-1', type: 'craft', name: 'My Chat', createdAt: '2026-12-18T00:00:00.000Z', lastMessageAt: '2026-12-18T01:00:00.000Z' },
+          ],
+        }),
+        'utf-8'
+      );
+      fs.writeFileSync(
+        path.join(wsDir, 'conv-1', 'index.json'),
+        JSON.stringify({
+          messages: [{ id: 'm1', role: 'user', type: 'text' }, { id: 'm2', role: 'assistant', type: 'text' }],
+          requests: [{ id: 'r1', type: 'craft', state: 'complete', messages: ['m1', 'm2'] }],
+        }),
+        'utf-8'
+      );
+      fs.writeFileSync(path.join(wsDir, 'conv-1', 'messages', 'm1.json'), JSON.stringify({ role: 'user', message: 'hello', id: 'm1' }), 'utf-8');
+      fs.writeFileSync(path.join(wsDir, 'conv-1', 'messages', 'm2.json'), JSON.stringify({ role: 'assistant', message: 'hi there', id: 'm2' }), 'utf-8');
+
+      const result = buildConversationArchive(uid, { id: 'conv-1', workspaceHash: ws, name: 'My Chat' }, root);
+      expect(result.ok).toBe(true);
+      expect(result.archive?.schema).toBe('codebuddy.conversation');
+      expect(result.archive?.schemaVersion).toBe(1);
+      const conv = result.archive!.data.conversations[0] as { requests: Array<{ messages: Array<{ id: string; role: string; message: string }> }> };
+      expect(conv.requests).toHaveLength(1);
+      expect(conv.requests[0].messages.map((m) => m.id)).toEqual(['m1', 'm2']);
+      expect(conv.requests[0].messages[1].role).toBe('assistant');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });
